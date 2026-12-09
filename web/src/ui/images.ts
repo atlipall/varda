@@ -1,10 +1,15 @@
-import type { RgbaImage } from '../img/typ';
+import type { ImageOptions, RgbaImage } from '../img/typ';
 
 /** The subset of maplibre-gl's `Map` API that `preloadImages` needs, kept minimal and
  * structural so it can be unit tested with a plain fake instead of a real WebGL map. */
 export interface ImageTarget {
   hasImage(id: string): boolean;
-  addImage(id: string, image: RgbaImage): void;
+  addImage(id: string, image: RgbaImage, options?: ImageOptions): void;
+}
+
+/** Adds a style image with its options (pixel ratio, stretching). */
+export function addStyleImage(map: ImageTarget, id: string, image: RgbaImage): void {
+  map.addImage(id, image, image.options);
 }
 
 /**
@@ -23,6 +28,6 @@ export interface ImageTarget {
  */
 export function preloadImages(map: ImageTarget, images: Map<string, RgbaImage>): void {
   for (const [id, image] of images) {
-    if (!map.hasImage(id)) map.addImage(id, image);
+    if (!map.hasImage(id)) addStyleImage(map, id, image);
   }
 }

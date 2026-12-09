@@ -12,6 +12,7 @@ import { encodePng } from '../src/png';
 import { acceptsGzip, createHandler } from '../src/server';
 import { buildSprite } from '../src/sprite';
 import { decodeTerrainRgb, HGT_BYTES } from '../../web/src/dem/hgt';
+import type { RgbaImage } from '../../web/src/img/typ';
 import { lonToTileX, latToTileY } from '../../web/src/tiles/tileMath';
 import { DETAILED, hasRealData, REPO } from '../../web/test/helpers/paths';
 
@@ -81,6 +82,13 @@ describe('sprite', () => {
       const apart = p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y;
       expect(apart).toBe(true);
     }
+  });
+
+  test('an image keeps its pixel ratio and stretching (the road shield)', () => {
+    const options = { pixelRatio: 2, stretchX: [[5, 19]] as Array<[number, number]>, stretchY: [[5, 19]] as Array<[number, number]>, content: [3, 3, 21, 21] as [number, number, number, number] };
+    const { index } = buildSprite(new Map<string, RgbaImage>([['shield', { ...solid(24, 24, 1), options }], ['icon', solid(8, 8, 2)]]));
+    expect(index.shield).toMatchObject({ width: 24, height: 24, ...options });
+    expect(index.icon).toEqual({ x: expect.any(Number), y: expect.any(Number), width: 8, height: 8, pixelRatio: 1 });
   });
 
   test('an empty sheet is still a valid image', () => {

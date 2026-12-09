@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { ImgContainer } from '../src/img/container';
 import { emptyTyp, parseTyp, type Typ } from '../src/img/typ';
-import { buildStyle } from '../src/style/buildStyle';
-import { styledLineTypes } from '../src/style/sourceLayers';
+import { buildStyle, ROAD_SHIELD } from '../src/style/buildStyle';
+import { ROAD_REF_MIN_ZOOM, ROAD_REFS, styledLineTypes } from '../src/style/sourceLayers';
 import { nodeSource } from './helpers/nodeSource';
 import { DETAILED, hasRealData } from './helpers/paths';
 
@@ -37,7 +37,7 @@ describe('buildStyle', () => {
   test('patterns and icons become images', () => {
     const typ: Typ = { ...emptyTyp(), polygons: new Map([[0x4e, { color: '#010203', pattern: img(32, 32) }]]), points: new Map([[0x2f06, { image: img(8, 8) }]]) };
     const { style, images } = buildStyle(typ, OPTS);
-    expect([...images.keys()].sort()).toEqual(['pg-78', 'pt-12038']);
+    expect([...images.keys()].sort()).toEqual(['pg-78', 'pt-12038', ROAD_SHIELD]);
     const pg = style.layers.find((l) => l.id === 'pg-78') as { paint: Record<string, unknown> };
     expect(pg.paint['fill-pattern']).toBe('pg-78');
     const icons = style.layers.find((l) => l.id === 'poi-icons') as { filter: unknown };
@@ -94,6 +94,34 @@ describe('buildStyle', () => {
     expect(ids[ids.length - 1]).toBe('line-labels');
   });
 
+  test('road numbers in a box stretched round them, along the roads, upright, placed after the street names', () => {
+    const { style, images } = buildStyle(emptyTyp(), OPTS);
+    const ids = style.layers.map((l) => l.id);
+    const shields = style.layers.find((l) => l.id === 'road-shields') as unknown as { 'source-layer': string; minzoom: number; layout: Record<string, unknown> };
+    expect(shields['source-layer']).toBe(ROAD_REFS);
+    expect(shields.minzoom).toBe(ROAD_REF_MIN_ZOOM);
+    expect(ROAD_REF_MIN_ZOOM).toBe(7); // where the tiles have the roads' own level
+    expect(shields.layout).toMatchObject({
+      'symbol-placement': 'line', 'text-field': ['get', 'ref'], 'icon-image': ROAD_SHIELD, 'icon-text-fit': 'both',
+      'text-rotation-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+    });
+    // Before the street names (placed first) and after the points (placed after both).
+    expect(ids.indexOf('road-shields')).toBe(ids.indexOf('line-labels') - 1);
+    expect(ids.indexOf('road-shields')).toBeGreaterThan(ids.indexOf('poi-icons'));
+    // The image: white inside, a dark border, transparent corners; it stretches between the corners.
+    const img = images.get(ROAD_SHIELD)!;
+    const px = (x: number, y: number) => [...img.data.subarray((y * img.width + x) * 4, (y * img.width + x) * 4 + 4)];
+    expect(img.data.length).toBe(img.width * img.height * 4);
+    expect(px(img.width / 2, img.height / 2)).toEqual([255, 255, 255, 255]);
+    expect(px(img.width / 2, 0)).toEqual([51, 51, 51, 255]);
+    expect(px(0, 0)[3]).toBe(0);
+    const { stretchX, stretchY, content, pixelRatio } = img.options!;
+    expect(pixelRatio).toBe(2);
+    for (const [a, b] of [...stretchX!, ...stretchY!]) expect(0 < a && a < b && b < img.width).toBe(true);
+    expect(content![0]).toBeGreaterThan(1);
+    expect(content![2]).toBeLessThan(img.width - 1);
+  });
+
   test('a hidden line type is not drawn, but its names are', () => {
     const typ: Typ = { ...emptyTyp(), lines: new Map([[0x2a, { color: '#ffffff', width: 1, borderColor: null, borderWidth: 0, dash: null, hidden: true }]]) };
     const { style } = buildStyle(typ, OPTS);
@@ -119,6 +147,7 @@ describe('buildStyle', () => {
     // Only contours and points are still filtered.
     const filtered = style.layers.filter((l) => 'filter' in l && l.filter !== undefined).map((l) => l.id);
     expect(filtered.every((id) => /^(ln-3[2-7]|contour-labels|poi-)/.test(id))).toBe(true);
+    expect(layer('road-shields').filter).toBeUndefined();
   });
 
   test('hillshade when a dem source is given', () => {

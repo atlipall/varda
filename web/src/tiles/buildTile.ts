@@ -5,7 +5,7 @@ import { shiftOf, subdivisionBounds, type Subdivision } from '../img/tre';
 import { objectName, type GarminMap, type MapTile } from '../map/garminMap';
 import { CONTOUR_LINE_TYPES, isRoadType, MAX_ZOOM } from '../map/zoom';
 import { isFRoadName } from '../routing/roadClass';
-import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer, OTHER_LINES, POINTS, styledLineTypesOf } from '../style/sourceLayers';
+import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer, OTHER_LINES, POINTS, ROAD_REF_MIN_ZOOM, ROAD_REFS, styledLineTypesOf } from '../style/sourceLayers';
 import { tileBounds } from './tileMath';
 
 export const EXTENT = 4096;
@@ -294,21 +294,22 @@ export function polygonLabelAnchor(ring: Array<[number, number]>): [number, numb
  * Garmin stores a river or road as many short pieces with the same name, and MapLibre labels each
  * piece on its own, so one river got several labels close together. Join the pieces of each named
  * line (same type and name) that touch end to end into continuous lines, so labels are spaced
- * along the whole line by `symbol-spacing`. The unnamed pieces of a type are joined the same way:
- * zoomed out over a big town its streets are thousands of pieces a pixel or two long, each drawn
- * with its own end caps (12,000 in one zoom-10 tile of Copenhagen). Contours pass through
+ * along the whole line by `symbol-spacing` (a road's number, `ref`, counts as part of its name).
+ * The unnamed pieces of a type are joined the same way: zoomed out over a big town its streets are
+ * thousands of pieces a pixel or two long, each drawn with its own end caps (12,000 in one zoom-10
+ * tile of Copenhagen). Contours pass through
  * unchanged (they keep a label per ring: equal elevations on different hills are different lines).
  */
 export function stitchLines(features: TileFeature[]): TileFeature[] {
   const out: TileFeature[] = [];
   const groups = new Map<string, { tags: TileFeature['tags']; parts: Pt[][] }>();
   for (const f of features) {
-    const name = f.tags.name;
+    const { name, ref } = f.tags;
     if (CONTOUR_LINE_TYPES.has(f.tags.t as number)) {
       out.push(f);
       continue;
     }
-    const key = name === undefined ? `u${f.tags.t}` : `n${f.tags.t}|${name}`;
+    const key = name === undefined && ref === undefined ? `u${f.tags.t}` : `n${f.tags.t}|${name ?? ''}|${ref ?? ''}`;
     const g = groups.get(key) ?? groups.set(key, { tags: f.tags, parts: [] }).get(key)!;
     for (const part of f.geometry as Pt[][]) g.parts.push(part); // no spread: a type's parts can be tens of thousands
   }
@@ -430,16 +431,43 @@ const partLength = (part: Pt[]) => {
  * at zoom 10 are mostly such pieces.
  */
 export function labelParts(parts: Pt[][], name: string): Pt[][] {
-  const needs = [...name].length * LABEL_UNITS_PER_CHAR;
+  const needs = labelNeeds(name);
   return parts.filter((p) => partLength(p) >= needs);
+}
+
+/** How long a piece must be to hold `label` (tile units; see `labelParts`). */
+const labelNeeds = (label: string) => [...label].length * LABEL_UNITS_PER_CHAR;
+
+/** Room for a road number's shield, in characters, besides the number's own. */
+const SHIELD_EXTRA_CHARS = 2;
+
+/**
+ * A named or numbered line's pieces that can hold its labels, for the label layers: the name's
+ * (`labelParts`), and from ROAD_REF_MIN_ZOOM the number's shield's. Below MAX_ZOOM, each piece's
+ * length is measured once for both.
+ */
+function labelFeatures(f: TileFeature, z: number): Array<[layer: string, feature: TileFeature]> {
+  const name = f.tags.name === undefined ? undefined : String(f.tags.name);
+  const ref = f.tags.ref === undefined || z < ROAD_REF_MIN_ZOOM ? undefined : String(f.tags.ref);
+  const [nameNeeds, refNeeds] = [name ? labelNeeds(name) : 0, ref ? labelNeeds(ref + ' '.repeat(SHIELD_EXTRA_CHARS)) : 0];
+  const [names, refs]: Pt[][][] = [[], []];
+  for (const part of f.geometry as Pt[][]) {
+    const len = z >= MAX_ZOOM ? Infinity : partLength(part);
+    if (name !== undefined && len >= nameNeeds) names.push(part);
+    if (ref !== undefined && len >= refNeeds) refs.push(part);
+  }
+  const out: Array<[string, TileFeature]> = [];
+  if (names.length) out.push([LINE_NAMES, { type: 2, geometry: names, tags: { name: name! } }]);
+  if (refs.length) out.push([ROAD_REFS, { type: 2, geometry: refs, tags: { ref: ref! } }]);
+  return out;
 }
 
 /**
  * The tile's features by source layer (see style/sourceLayers.ts): a layer per line and area type
  * (lines of types `styled` hasn't, together), contours together, and the area labels and a copy of
- * the named lines' pieces that could hold their labels, for the label layers. Each layer keeps its
- * features in the order they came, so draw order and label placement stay as they were with one
- * layer per kind.
+ * the named lines' pieces that could hold their labels, for the label layers (the roads' numbers
+ * apart, for their shields). Each layer keeps its features in the order they came, so draw order
+ * and label placement stay as they were with one layer per kind.
  */
 function sourceLayers(layers: Record<'points' | 'lines' | 'polygons', TileFeature[]>, styled: ReadonlySet<number>, z: number) {
   const out: Record<string, { features: TileFeature[] }> = {};
@@ -449,10 +477,8 @@ function sourceLayers(layers: Record<'points' | 'lines' | 'polygons', TileFeatur
     const t = f.tags.t as number;
     const contour = CONTOUR_LINE_TYPES.has(t);
     add(contour ? CONTOURS : styled.has(t) ? lineLayer(t) : OTHER_LINES, f);
-    if (contour || f.tags.name === undefined) continue;
-    const name = String(f.tags.name);
-    const parts = z < MAX_ZOOM ? labelParts(f.geometry as Pt[][], name) : (f.geometry as Pt[][]);
-    if (parts.length) add(LINE_NAMES, { type: 2, geometry: parts, tags: { name } });
+    if (contour || (f.tags.name === undefined && f.tags.ref === undefined)) continue;
+    for (const [layer, label] of labelFeatures(f, z)) add(layer, label);
   }
   for (const f of layers.polygons) add(f.type === 1 ? AREA_LABELS : areaLayer(f.tags.t as number), f);
   return out;
@@ -548,13 +574,15 @@ export async function buildTile(
     const overlapsAt = (b: Int32Array, i: number, q: BBox) => b[i * 4] <= q[2] && b[i * 4 + 2] >= q[0] && b[i * 4 + 1] <= q[3] && b[i * 4 + 3] >= q[1];
     const inTileAt = (b: Int32Array, i: number) => overlapsAt(b, i, query);
     const nearAt = (b: Int32Array, i: number) => overlapsAt(b, i, labelQuery);
-    // The labels of the objects named below, looked up together (a cached object keeps its text).
+    // The labels of the objects named below, looked up together (an object keeps what was looked
+    // up), with the roads' names and numbers (`road`). Not the road types of a level whose roads
+    // another level supplies: they aren't drawn.
     await Promise.all(entries.map((e) => {
       const objs = resolved.get(e)!;
       const b = boundsOf(objs);
       const early = e.view === 'all' && roadBits !== undefined;
-      return map.withLabels(e.tile, objs.filter((o, i) => o.text === undefined
-        && ((early && mayBeNamedRoad(o)) || inTileAt(b, i) || (o.kind === 'polygon' && nearAt(b, i)))));
+      return map.withLabels(e.tile, objs.filter((o, i) => !(early && o.kind === 'line' && isRoadType(o.type))
+        && ((early && mayBeNamedRoad(o)) || inTileAt(b, i) || (o.kind === 'polygon' && nearAt(b, i)))), { roadLabels: true });
     }));
 
     for (const e of entries) {
@@ -600,7 +628,11 @@ export async function buildTile(
         // A named area keeps its name as `n` (not `name`, which the label layer draws; its label is a
         // separate point): what a pin dropped inside it is called.
         if (obj.kind === 'polygon' && name) feature.tags.n = name;
-        if (obj.kind !== 'polygon') {
+        if (obj.road) {
+          // A road: its name along it, its number in a shield (GPSmap.is gives the number first).
+          if (obj.road.name) feature.tags.name = obj.road.name;
+          if (obj.road.ref) feature.tags.ref = obj.road.ref;
+        } else if (obj.kind !== 'polygon') {
           const lineOrPointName = objectName(tile, obj);
           if (lineOrPointName) feature.tags.name = lineOrPointName;
         }

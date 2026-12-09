@@ -29,7 +29,9 @@ describe('scaling the map text', () => {
       const base = plain[i];
       expect(typeof base.layout?.['text-size'], l.id).toBe('number');
       expect(l.layout?.['text-size'], l.id).toBeCloseTo((base.layout!['text-size'] as number) * 1.5);
-      expect(l.paint?.['text-halo-width'], l.id).toBeCloseTo((base.paint!['text-halo-width'] as number) * 1.5);
+      // A road shield's number sits in its box and has no halo.
+      const halo = base.paint?.['text-halo-width'] as number | undefined;
+      expect(l.paint?.['text-halo-width'], l.id).toEqual(halo === undefined ? undefined : expect.closeTo(halo * 1.5));
       // The wrap width is in ems: it grows with the text by itself.
       expect(l.layout?.['text-max-width']).toEqual(base.layout?.['text-max-width']);
     }

@@ -7,7 +7,7 @@ import { PlacesClient } from '../search/placesClient';
 import { cacheKey, changeChoices, loadLibrary, loadMap, removeMap, setCurrent, type Library } from '../storage/store';
 import { contains, elevationFor, hillshadingText, mapName, type MapInfo } from '../storage/library';
 import { FONT_REGULAR } from '../style/buildStyle';
-import { preloadImages } from '../ui/images';
+import { addStyleImage, preloadImages } from '../ui/images';
 import { versionLabel } from '../buildInfo';
 import { DEV } from '../channel';
 import { featureNameAt } from '../map/featureName';
@@ -155,7 +155,7 @@ function mountViewer(lib: Library, first: MapSource, opts: ViewerOptions): void 
   preloadImages(map, src.images);
   map.on('styleimagemissing', (ev) => {
     const img = src.images.get(ev.id);
-    if (img && !map.hasImage(ev.id)) map.addImage(ev.id, img);
+    if (img && !map.hasImage(ev.id)) addStyleImage(map, ev.id, img);
   });
   map.on('error', (ev) => {
     if ((ev.error as Error | undefined)?.name !== 'AbortError') console.error(ev.error?.message ?? ev.error, ev.error);
