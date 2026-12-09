@@ -71,6 +71,15 @@ npm run icons                           # redraw the app's and Android app's ico
 
 ## Open work (update this when it changes)
 
+- **Shipped 2026-12-09** (PRs #4–#6, from the GPSmap.is maker's bug email; merged before a phone
+  test): power lines and other TYP line pictures drawn with `line-pattern` (`isDash` in
+  `img/typ.ts`; F-roads 0x11–0x13 now show their TYP's rails); roads show their name plus the
+  number in a box shield from zoom 7 (shield codes 0x01–0x06 kept, `roadLabel` in `img/lbl.ts`,
+  `road-refs` source layer, `style/shield.ts`); Settings → Map text (Small/Normal/Large/Larger,
+  `style/textScale.ts`, `app/mapText.ts`). Still to check on the iPhone and head unit: how the
+  F-roads and shields look, Larger text in the car. Decisions and loose ends were in
+  `.scratch/issues-1-3-open-items.md`.
+
 - **`big-map-routing` branch (2026-11-26), on the development site:** big maps (Freizeitkarte
   Denmark: 609 MB, 3.67 million routing nodes, 617,000 places; a copy in
   `map-files/Freizeitkarte DNK/` for `test/bigMap.test.ts`). Routing's graph in typed arrays
