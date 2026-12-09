@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { emptyTyp, type Typ } from '../src/img/typ';
+import { ImgContainer } from '../src/img/container';
+import { emptyTyp, parseTyp, type Typ } from '../src/img/typ';
 import { buildStyle } from '../src/style/buildStyle';
 import { styledLineTypes } from '../src/style/sourceLayers';
+import { nodeSource } from './helpers/nodeSource';
+import { DETAILED, hasRealData } from './helpers/paths';
 
 const OPTS = { tiles: 'garmin://{z}/{x}/{y}', glyphs: 'http://x/fonts/{fontstack}/{range}.pbf' };
 const img = (w: number, h: number) => ({ width: w, height: h, data: new Uint8Array(w * h * 4) });
@@ -39,6 +42,20 @@ describe('buildStyle', () => {
     expect(pg.paint['fill-pattern']).toBe('pg-78');
     const icons = style.layers.find((l) => l.id === 'poi-icons') as { filter: unknown };
     expect(icons.filter).toEqual(['in', ['get', 't'], ['literal', [0x2f06]]]);
+  });
+
+  test('a line with a picture is drawn with it, as wide as the picture', () => {
+    const typ: Typ = { ...emptyTyp(), lines: new Map([
+      [0x28, { color: '#555555', width: 5, borderColor: null, borderWidth: 0, dash: null, pattern: img(32, 5) }],
+      [0x1c, { color: '#ff05b5', width: 1, borderColor: null, borderWidth: 0, dash: [4, 4] }],
+    ]) };
+    const { style, images } = buildStyle(typ, OPTS);
+    expect(images.get('ln-40')).toBe(typ.lines.get(0x28)!.pattern);
+    expect(images.has('ln-28')).toBe(false);
+    const layer = (id: string) => style.layers.find((l) => l.id === id) as { layout: Record<string, unknown>; paint: Record<string, unknown> };
+    expect(layer('ln-40').paint).toEqual({ 'line-pattern': 'ln-40', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 5] });
+    expect(layer('ln-40').layout).toEqual({ 'line-join': 'round', 'line-cap': 'butt' });
+    expect(layer('ln-28').paint).toMatchObject({ 'line-color': '#ff05b5', 'line-dasharray': [4, 4] });
   });
 
   test('fallbacks: skip 0x4a/0x4b, keep known defaults', () => {
@@ -113,5 +130,20 @@ describe('buildStyle', () => {
     expect(style.sources.dem).toEqual({
       type: 'raster-dem', tiles: ['dem://{z}/{x}/{y}'], tileSize: 512, minzoom: 4, maxzoom: 10, encoding: 'mapbox', bounds: [-25, 63, -13, 67],
     });
+  });
+});
+
+describe.skipIf(!hasRealData)('buildStyle on real data', () => {
+  test("the Detailed map's power line (0x28) is drawn with its picture; its dashed lines stay dashes", async () => {
+    const src = await nodeSource(DETAILED);
+    const img = await ImgContainer.open(src);
+    const typ = parseTyp(await img.read(img.firstOfType('TYP')!));
+    await src.close();
+    const { style, images } = buildStyle(typ, OPTS);
+    const paint = (id: string) => (style.layers.find((l) => l.id === id) as { paint: Record<string, unknown> }).paint;
+    expect(paint(`ln-${0x28}`)['line-pattern']).toBe(`ln-${0x28}`);
+    expect(paint(`ln-${0x28}`)['line-color']).toBeUndefined();
+    expect([images.get(`ln-${0x28}`)!.width, images.get(`ln-${0x28}`)!.height]).toEqual([32, 5]);
+    expect(paint(`ln-${0x1c}`)).toMatchObject({ 'line-color': '#ff05b5', 'line-dasharray': [4, 4, 4, 4, 4, 4, 4, 4] });
   });
 });
