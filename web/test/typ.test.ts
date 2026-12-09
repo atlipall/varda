@@ -72,6 +72,38 @@ describe('parseTyp', () => {
     expect([line.color, line.width, line.dash]).toEqual(['#ff0000', 1, [8, 8, 8, 8]]);
   });
 
+  test('a bitmap line whose rows differ keeps its picture: ticks across a thin line', () => {
+    // A power line (GPSmap.is 0x28): a tick at columns 8-9 above and below a continuous middle row.
+    const tick = [0x00, 0x03, 0x00, 0x00];
+    const line = parseTyp(makeTyp([], [[0x28 << 5, [(3 << 3) | 0x06, 0x00, 0x55, 0x55, 0x55, ...tick, 0xff, 0xff, 0xff, 0xff, ...tick]]])).lines.get(0x28)!;
+    expect([line.color, line.width, line.dash]).toEqual(['#555555', 3, null]);
+    const p = line.pattern!;
+    expect([p.width, p.height]).toEqual([32, 3]);
+    expect(px(p, 8, 0)).toEqual([0x55, 0x55, 0x55, 255]); // the tick
+    expect(px(p, 9, 2)).toEqual([0x55, 0x55, 0x55, 255]);
+    expect(px(p, 0, 1)).toEqual([0x55, 0x55, 0x55, 255]); // the line
+    expect(px(p, 0, 0)[3]).toBe(0); // clear beside it
+    expect(px(p, 10, 2)[3]).toBe(0);
+  });
+
+  test("a line picture's clear pixels take the day background when the colour scheme has one", () => {
+    const line = parseTyp(makeTyp([], [[0x12 << 5, [(2 << 3) | 0x00, 0x00, 0, 0, 255, 0, 255, 0, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x0f, 0x0f, 0x0f]]])).lines.get(0x12)!;
+    expect(px(line.pattern!, 0, 1)).toEqual([255, 0, 0, 255]);
+    expect(px(line.pattern!, 4, 1)).toEqual([0, 255, 0, 255]);
+  });
+
+  test('a bitmap line whose rows are alike stays a dash, also with a clear row at its edge', () => {
+    const dashed = [0xff, 0x00, 0xff, 0x00];
+    const same = parseTyp(makeTyp([], [[0x0a << 5, [(2 << 3) | 0x06, 0x00, 0, 0, 255, ...dashed, ...dashed]]])).lines.get(0x0a)!;
+    expect([same.width, same.dash, same.pattern]).toEqual([2, [4, 4, 4, 4], undefined]);
+    // Freizeitkarte's 2-row dashes: the second row clear.
+    const edge = parseTyp(makeTyp([], [[0x0a << 5, [(2 << 3) | 0x06, 0x00, 0, 0, 255, ...dashed, 0, 0, 0, 0]]])).lines.get(0x0a)!;
+    expect([edge.width, edge.dash, edge.pattern]).toEqual([2, [4, 4, 4, 4], undefined]);
+    // Two rails with a gap between them are a picture, not a solid bar.
+    const rails = parseTyp(makeTyp([], [[0x0a << 5, [(3 << 3) | 0x06, 0x00, 0, 0, 255, ...dashed, 0, 0, 0, 0, ...dashed]]])).lines.get(0x0a)!;
+    expect([rails.dash, rails.pattern?.height]).toEqual([null, 3]);
+  });
+
   test('a bitmap line with no pixels set and no background is a label without a line', () => {
     // GPSmap.is styles 0x2a/0x2b (names along hillsides and valleys) like this.
     const line = parseTyp(makeTyp([], [[0x2a << 5, [(1 << 3) | 0x06, 0x04, 255, 255, 255, 0, 0, 0, 0]]])).lines.get(0x2a)!;
@@ -99,5 +131,22 @@ describe.skipIf(!hasRealData)('parseTyp on real data', () => {
     expect([typ.polygons.size, typ.lines.size, typ.points.size]).toEqual([36, 29, 14]);
     expect(typ.drawLevel.size).toBeGreaterThan(0);
     await src.close();
+  });
+
+  test('the power line (0x28) is a thin line with ticks across it, not a 5 px bar', async () => {
+    const src = await nodeSource(DETAILED);
+    const img = await ImgContainer.open(src);
+    const power = parseTyp(await img.read(img.firstOfType('TYP')!)).lines.get(0x28)!;
+    await src.close();
+    const p = power.pattern!;
+    expect([power.color, power.width, power.dash, p.width, p.height]).toEqual(['#555555', 5, null, 32, 5]);
+    const rows = Array.from({ length: 5 }, (_, y) => Array.from({ length: 32 }, (_, x) => (px(p, x, y)[3] ? '#' : '.')).join(''));
+    expect(rows).toEqual([
+      '...............##...............',
+      '................#...............',
+      '################################',
+      '................#...............',
+      '...............##...............',
+    ]);
   });
 });

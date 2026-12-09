@@ -26,32 +26,36 @@ function widths(t: number | null, width: number): [at8: number, at14: number] {
  * three times the triangles, and a town's streets are mostly 1-2 px hairlines (a screen of
  * Copenhagen at zoom 10: 500,000 line triangles with round ends, 180,000 without).
  */
-function ends([at8, at14]: [number, number], dash: number[] | null): Record<string, unknown> {
+function ends([at8, at14]: [number, number], broken: boolean): Record<string, unknown> {
   const choose = (flat: string): unknown => {
     if (at14 < ROUND_FROM_PX) return flat;
     if (at8 >= ROUND_FROM_PX) return 'round';
     return ['step', ['zoom'], flat, Math.ceil(8 + (6 * (ROUND_FROM_PX - at8)) / (at14 - at8)), 'round'];
   };
-  return { 'line-join': dash ? 'round' : choose('miter'), 'line-cap': dash ? 'butt' : choose('butt') };
+  return { 'line-join': broken ? 'round' : choose('miter'), 'line-cap': broken ? 'butt' : choose('butt') };
 }
 
 /** A line type's layer (or, with `t` null, the one for types without a style of their own). Each
  *  type has a source layer of its own, so only contours (which share one) need a filter.
  *  `endsWidth`: the width the ends and joins go by, when not the line's own (the casing's for both
- *  a line and its casing, so the two share one layout and MapLibre builds the line once). */
-function lineLayer(id: string, t: number | null, color: string, width: number, dash: number[] | null, opts: { endsWidth?: number } = {}): LayerSpecification {
+ *  a line and its casing, so the two share one layout and MapLibre builds the line once).
+ *  `pattern`: an image's id, drawn along the line instead of the colour, scaled to the line's width.
+ *  MapLibre (6.11) also draws the 1-px wrapped padding of its atlas, so a 5-row picture's 7 rows
+ *  fill 5 px and come out a little soft; the style can't undo that. */
+function lineLayer(id: string, t: number | null, color: string, width: number, dash: number[] | null, opts: { endsWidth?: number; pattern?: string } = {}): LayerSpecification {
   const [at8, at14] = widths(t, width);
   const paint: Record<string, unknown> = {
-    'line-color': color,
     'line-width': ['interpolate', ['linear'], ['zoom'], 8, at8, 14, at14],
   };
+  if (opts.pattern) paint['line-pattern'] = opts.pattern;
+  else paint['line-color'] = color;
   if (dash) paint['line-dasharray'] = dash;
   const where = t === null ? { 'source-layer': OTHER_LINES }
     : CONTOUR_LINE_TYPES.has(t) ? { 'source-layer': CONTOURS, filter: byType(t) }
     : { 'source-layer': lineSourceLayer(t) };
   return {
     id, type: 'line', source: 'garmin', ...where,
-    layout: ends(widths(t, opts.endsWidth ?? width), dash), paint,
+    layout: ends(widths(t, opts.endsWidth ?? width), !!dash || !!opts.pattern), paint,
   } as LayerSpecification;
 }
 
@@ -115,7 +119,8 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
   }
   for (const t of drawn) {
     const s = lineStyle(t);
-    layers.push(lineLayer(`ln-${t}`, t, s.color, s.width, s.dash, { endsWidth: endsWidth(s) }));
+    if (s.pattern) images.set(`ln-${t}`, s.pattern);
+    layers.push(lineLayer(`ln-${t}`, t, s.color, s.width, s.dash, { endsWidth: endsWidth(s), pattern: s.pattern && `ln-${t}` }));
   }
 
   layers.push(...[

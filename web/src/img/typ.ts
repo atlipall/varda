@@ -16,6 +16,9 @@ export interface LineStyle {
   borderColor: string | null;
   borderWidth: number;
   dash: number[] | null;
+  /** The TYP's bitmap (32 wide, `width` rows), when its rows differ, so it is a picture (a power
+   *  line's ticks across a thin line) rather than a dash. Clear pixels are transparent. */
+  pattern?: RgbaImage;
   /** Drawn as nothing: only the names along it show (a bitmap with no pixels set on a clear background). */
   hidden?: boolean;
 }
@@ -99,6 +102,16 @@ function dash(rows: number[][]): number[] | null {
   return runs.map(([, len]) => len / rows.length);
 }
 
+/** A line bitmap that is only a dash (or a solid line) along the line: its rows with pixels set are
+ *  alike and side by side. Clear rows at the edges don't count (Freizeitkarte's 2-row dashes have
+ *  one); clear rows between drawn ones do (two rails with a gap between them are a picture). */
+function isDash(rows: number[][]): boolean {
+  const inked = rows.map((row) => row.includes(1));
+  const first = inked.indexOf(true);
+  const band = rows.slice(first, inked.lastIndexOf(true) + 1);
+  return band.every((row) => row.every((v, x) => v === band[0][x]));
+}
+
 function* elements(data: Uint8Array, array: [number, number, number], dataOffset: number): Generator<[number, Reader]> {
   const [off, mod, size] = array;
   if (!mod || !size || size % mod) return;
@@ -166,11 +179,15 @@ function line(r: Reader): LineStyle | null {
   const colours = Array.from({ length: ncolours }, () => r.rgb());
   const day = hex(colours[0]);
   if (rows) {
-    const pattern = indices(r, 32, rows, 1);
-    if (pattern.some((row) => row.includes(1))) return { color: day, width: rows, borderColor: null, borderWidth: 0, dash: dash(pattern) };
+    const bits = indices(r, 32, rows, 1);
+    const background = DAY_BACKGROUND.has(ctyp) ? colours[1] : null;
+    const style: LineStyle = { color: day, width: rows, borderColor: null, borderWidth: 0, dash: null };
+    if (bits.some((row) => row.includes(1))) {
+      if (isDash(bits)) return { ...style, dash: dash(bits) };
+      return { ...style, pattern: image(bits, [background, colours[0]]) };
+    }
     // Nothing in the foreground: the line is its background colour, or not drawn when that's clear.
-    const background = DAY_BACKGROUND.has(ctyp) ? hex(colours[1]) : null;
-    return { color: background ?? day, width: rows, borderColor: null, borderWidth: 0, dash: null, ...(background ? {} : { hidden: true }) };
+    return background ? { ...style, color: hex(background) } : { ...style, hidden: true };
   }
   let w1: number;
   let w2 = 0;
