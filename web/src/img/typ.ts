@@ -5,6 +5,16 @@ export interface RgbaImage {
   width: number;
   height: number;
   data: Uint8Array;
+  /** How the map draws it (MapLibre's image options; a TYP's images have none). */
+  options?: ImageOptions;
+}
+/** Pixels per screen pixel, and for an image stretched round a text (`icon-text-fit`): the columns
+ *  and rows that stretch, and the part the text goes in [x1, y1, x2, y2]. */
+export interface ImageOptions {
+  pixelRatio?: number;
+  stretchX?: Array<[number, number]>;
+  stretchY?: Array<[number, number]>;
+  content?: [number, number, number, number];
 }
 export interface PolygonStyle {
   color: string;

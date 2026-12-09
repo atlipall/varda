@@ -1,7 +1,8 @@
-import type { RgbaImage } from '../../web/src/img/typ';
+import type { ImageOptions, RgbaImage } from '../../web/src/img/typ';
 import { encodePng } from './png';
 
-export interface SpriteEntry {
+/** Where an image is in the sheet, with its options (stretching, for an image fitted to a text). */
+export interface SpriteEntry extends ImageOptions {
   x: number;
   y: number;
   width: number;
@@ -24,7 +25,7 @@ export function buildSprite(images: Map<string, RgbaImage>, maxWidth = 1024): { 
       x = 0;
       rowHeight = 0;
     }
-    index[id] = { x, y, width: img.width, height: img.height, pixelRatio: 1 };
+    index[id] = { ...img.options, x, y, width: img.width, height: img.height, pixelRatio: img.options?.pixelRatio ?? 1 };
     x += img.width + 1;
     rowHeight = Math.max(rowHeight, img.height);
     width = Math.max(width, x);

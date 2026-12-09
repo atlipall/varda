@@ -2,11 +2,14 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import type { LineStyle, RgbaImage, Typ } from '../img/typ';
 import { CONTOUR_LINE_TYPES, DEM_MAX_ZOOM, DEM_MIN_ZOOM, DEM_TILE_SIZE, MAX_ZOOM, MIN_ZOOM } from '../map/zoom';
 import { BACKGROUND, DEFAULT_LINE, DEFAULT_LINE_PRIORITY, LINE_PRIORITY, LINE_STYLES, POLYGON_COLORS, SKIP_POLYGONS } from './fallback';
-import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer as lineSourceLayer, OTHER_LINES, POINTS, styledLineTypes } from './sourceLayers';
+import { roadShield } from './shield';
+import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer as lineSourceLayer, OTHER_LINES, POINTS, ROAD_REF_MIN_ZOOM, ROAD_REFS, styledLineTypes } from './sourceLayers';
 
 export const FONT_REGULAR = 'Noto Sans Regular';
 const FONT_ITALIC = 'Noto Sans Italic';
 const HALO = { 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 };
+/** The road-number shield's image (`roadShield`). */
+export const ROAD_SHIELD = 'road-shield';
 const byType = (t: number) => ['==', ['get', 't'], t];
 
 /** Lines drawn thinner than this get flat ends and plain joins. */
@@ -141,6 +144,16 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
                 'text-offset': [0, 1.1], 'text-optional': true, ...text },
       paint: { 'text-color': '#222222', ...HALO } },
   ] as LayerSpecification[]);
+
+  // Road numbers in shields, upright, sparser than the names (so the two seldom want one spot),
+  // placed after the street names and before the points.
+  images.set(ROAD_SHIELD, roadShield());
+  layers.push({ id: 'road-shields', type: 'symbol', source: 'garmin', 'source-layer': ROAD_REFS, minzoom: ROAD_REF_MIN_ZOOM,
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9, 300, 14, 400],
+              'text-field': ['get', 'ref'], 'text-font': [FONT_REGULAR], 'text-size': 10,
+              'text-rotation-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+              'icon-image': ROAD_SHIELD, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 3, 1, 3] },
+    paint: { 'text-color': '#222222' } } as unknown as LayerSpecification);
 
   // Street and river names last: MapLibre places the last layer's labels first, so they get their
   // room before the points do. In a town centre the shops' dots and names otherwise take it all

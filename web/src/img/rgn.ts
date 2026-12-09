@@ -1,4 +1,5 @@
 import { decodeDeltas } from './bitstream';
+import type { RoadLabel } from './lbl';
 import { s16, u16, u24, u8 } from './bytes';
 import { extRanges, KIND_IDX_POINTS, KIND_LINES, KIND_POINTS, KIND_POLYGONS, shiftOf, type Subdivision } from './tre';
 
@@ -29,6 +30,8 @@ export interface RawObject {
   text: string | null | undefined;
   /** All of a road's labels (`LabelTable.roadTexts`), filled in for `decodeAll`'s visitors. */
   roadTexts?: string[];
+  /** A road's name and number (`LabelTable.resolve` with `roadLabels`), for the map's tiles. */
+  road?: RoadLabel;
 }
 
 /** An object's points as [x, y] pairs, for code that works on those (a new array each call). */

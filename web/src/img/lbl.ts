@@ -6,6 +6,10 @@ import type { ByteSource } from './source';
 const FEET_TO_M = 0.3048;
 const ELEVATION_SEPARATOR = 0x1f;
 
+/**
+ * A label's text. Control bytes below 0x07 are dropped: among them the shield codes 0x01-0x06 a
+ * road number starts with (`shieldCode`), so "~[0x06]431" reads "431".
+ */
 export function formatLabel(raw: Uint8Array, decoder: TextDecoder): string | null {
   const parts: Array<[number[], number]> = [];
   let buf: number[] = [];
@@ -29,6 +33,32 @@ export function formatLabel(raw: Uint8Array, decoder: TextDecoder): string | nul
     if (s) out.push(s);
   }
   return out.length ? out.join(' ') : null;
+}
+
+/** The shield a road's label asks for, 0x01-0x06 at its start (in a map editor `~[0x06]431`:
+ *  Garmin draws "431" in a box), or 0 for a plain label. GPSmap.is gives its numbered roads a
+ *  first label like that and the name as the second ("~[0x06]431", "HAFRAVATNSVEGUR"); the Ring
+ *  Road's is 0x03. */
+export const shieldCode = (raw: Uint8Array): number => (raw.length > 1 && raw[0] >= 0x01 && raw[0] <= 0x06 ? raw[0] : 0);
+
+/** A road's name and number, for the map: the number is drawn in a shield, the name along it. */
+export interface RoadLabel {
+  name: string | null;
+  ref: string | null;
+}
+
+/** A road number without a shield code ("F208", "G 636", "120", "27;29;120"): how
+ *  OpenStreetMap-based maps (Freizeitkarte) give it, as one of a road's labels. */
+const ROAD_NUMBER = /^(?:[A-Z]{1,2} ?)?\d{1,4}[A-Za-z]?(?:;(?:[A-Z]{1,2} ?)?\d{1,4}[A-Za-z]?)*$/;
+
+/** A road's name and number from its labels (`shield`: each one's `shieldCode`): the number is
+ *  the label with a shield code, else the first that looks like a road number (of a list like
+ *  "15;E 45", the first, to keep the shield short); the name the first other label that isn't a
+ *  number. */
+export function roadLabel(labels: ReadonlyArray<{ text: string; shield: number }>): RoadLabel {
+  const ref = labels.find((l) => l.shield) ?? labels.find((l) => ROAD_NUMBER.test(l.text));
+  const name = labels.find((l) => l !== ref && !l.shield && !ROAD_NUMBER.test(l.text));
+  return { name: name?.text ?? null, ref: ref ? ref.text.split(';')[0].trim() : null };
 }
 
 function decoderFor(codepage: number): TextDecoder {
@@ -180,9 +210,13 @@ class Lru<V> {
 export class LabelCache {
   readonly blocks = new Lru<Uint8Array>(256);
   private readonly texts: Lru<string | null>;
+  /** Roads' names and numbers (`LabelTable.resolve` with `roadLabels`), by the same keys: a
+   *  quarter as many as the texts (only the roads of the tiles drawn lately need them). */
+  readonly roadLabels: Lru<RoadLabel>;
 
   constructor(limit = 20_000) {
     this.texts = new Lru(limit);
+    this.roadLabels = new Lru(Math.max(2, limit / 4));
   }
 
   get(key: number): string | null | undefined {
@@ -195,6 +229,14 @@ export class LabelCache {
 }
 
 const SRC_CODE: Record<LabelSrc, number> = { lbl: 0, poi: 1, net: 2 };
+
+/** What `LabelTable.resolve` fills in besides each object's `text`, for a road (a NET label):
+ *  `roadTexts`, all its labels' texts (the search index: an F-road number can be any of them), and
+ *  `roadLabels`, its `road`, name and number (the map's tiles). */
+export interface LabelOptions {
+  roadTexts?: boolean;
+  roadLabels?: boolean;
+}
 
 /**
  * A map tile's labels (LBL), and its roads' labels (NET). Neither subfile is held in memory (a big
@@ -231,16 +273,20 @@ export class LabelTable {
   }
 
   /** Fills in each object's `text` (unless it has it already) and, with `roadTexts`, a road's
-   *  `roadTexts`. */
-  async resolve(objs: RawObject[], roadTexts = false): Promise<void> {
+   *  `roadTexts`; with `roadLabels`, a road's `road` (unless it has it already). */
+  async resolve(objs: RawObject[], opts: LabelOptions = {}): Promise<void> {
     const [lbl, net] = this.blocks();
     const jobs: Array<() => void> = [];
     for (const o of objs) {
       // Most objects have no label or one already looked up: nothing to read.
       const known = o.text !== undefined ? o.text : o.labelSrc === 'lbl' && o.label === 0 ? null : this.cache.get(this.key(o.label, o.labelSrc));
       if (known !== undefined) o.text = known;
-      else jobs.push(() => void (o.text = this.lookup(o.label, o.labelSrc, lbl, net)));
-      if (roadTexts && o.labelSrc === 'net') jobs.push(() => void (o.roadTexts = this.roads(o.label, lbl, net)));
+      const road = opts.roadLabels && o.labelSrc === 'net' && o.road === undefined;
+      if (road) o.road = this.cache.roadLabels.get(this.key(o.label, 'net'));
+      // A road's labels read once for both its name and number and its text (its first label).
+      if (road && o.road === undefined) jobs.push(() => void this.roadLabelOf(o, lbl, net));
+      else if (known === undefined) jobs.push(() => void (o.text = this.lookup(o.label, o.labelSrc, lbl, net)));
+      if (opts.roadTexts && o.labelSrc === 'net') jobs.push(() => void (o.roadTexts = this.roadTextsOf(o.label, lbl, net)));
     }
     await readAll(jobs);
   }
@@ -258,7 +304,7 @@ export class LabelTable {
   async roadTexts(label: number): Promise<string[]> {
     const [lbl, nb] = this.blocks();
     let out: string[] = [];
-    await readAll([() => void (out = this.roads(label, lbl, nb))]);
+    await readAll([() => void (out = this.roadTextsOf(label, lbl, nb))]);
     return out;
   }
 
@@ -286,25 +332,45 @@ export class LabelTable {
     return v;
   }
 
-  private roads(label: number, lbl: Blocks, net: Blocks | null): string[] {
-    const out: string[] = [];
+  /** A road's labels' bytes as stored, null for one without (NET points to up to four; the last
+   *  has bit 23 set). */
+  private roadBytes(label: number, lbl: Blocks, net: Blocks | null): Array<Uint8Array | null> {
+    const out: Array<Uint8Array | null> = [];
     if (!net) return out;
     orIfPastEnd(() => {
       for (let i = 0, at = this.net1 + label * 2 ** this.netShift; i < 4; i++, at += 3) {
         const v = u24(net.bytes(at, 3), 0);
         const off = v & 0x3fffff;
-        if (!(v & 0x400000) && off) {
-          const t = this.string(off, lbl);
-          if (t) out.push(t);
-        }
+        out.push(!(v & 0x400000) && off ? this.raw(off, lbl) : null);
         if (v & 0x800000) break;
       }
     }, undefined);
     return out;
   }
 
+  private roadTextsOf(label: number, lbl: Blocks, net: Blocks | null): string[] {
+    return this.roadBytes(label, lbl, net).map((b) => b && formatLabel(b, this.decoder)).filter((t): t is string => !!t);
+  }
+
+  /** Fills in a road's `road` and, unless it has it, its `text` (its first label, as `lookup`
+   *  reads it), both cached. */
+  private roadLabelOf(o: RawObject, lbl: Blocks, net: Blocks | null): void {
+    const texts = this.roadBytes(o.label, lbl, net).map((b) => ({ text: b && formatLabel(b, this.decoder), shield: b ? shieldCode(b) : 0 }));
+    const key = this.key(o.label, 'net');
+    if (o.text === undefined) {
+      o.text = texts[0]?.text ?? null;
+      this.cache.set(key, o.text);
+    }
+    o.road = roadLabel(texts.filter((t): t is { text: string; shield: number } => !!t.text));
+    this.cache.roadLabels.set(key, o.road);
+  }
+
+  private raw(off: number, lbl: Blocks): Uint8Array {
+    return lbl.zeroEnded(this.lbl1 + off * 2 ** this.shift);
+  }
+
   private string(off: number, lbl: Blocks): string | null {
-    return formatLabel(lbl.zeroEnded(this.lbl1 + off * 2 ** this.shift), this.decoder);
+    return formatLabel(this.raw(off, lbl), this.decoder);
   }
 
   private offset(label: number, src: LabelSrc, lbl: Blocks, net: Blocks | null): number | null {

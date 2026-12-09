@@ -1,6 +1,6 @@
 import { ImgError, u16 } from '../img/bytes';
 import { ImgContainer } from '../img/container';
-import { LabelCache, LabelTable, type Subfile } from '../img/lbl';
+import { LabelCache, LabelTable, type LabelOptions, type Subfile } from '../img/lbl';
 import { DECODE_ALL, decodeSubdivision, EXT_KINDS, mainKinds, type Chunk, type DecodeStats, type RawObject, type SubdivisionBytes } from '../img/rgn';
 import type { ByteSource } from '../img/source';
 import { extRanges, hasData, parseTre, type Subdivision, type Tre } from '../img/tre';
@@ -123,13 +123,14 @@ export class GarminMap {
   ): Promise<RawObject[]> {
     const kinds = opts.kinds ?? DECODE_ALL;
     const objs = decodeSubdivision(await this.readSubdivision(tile, sd, kinds), sd, opts.stats ?? { sections: 0, badSections: 0 }, kinds);
-    return opts.labels === false ? objs : this.withLabels(tile, objs, opts.roadTexts);
+    return opts.labels === false ? objs : this.withLabels(tile, objs, { roadTexts: opts.roadTexts });
   }
 
-  /** The objects, with the texts of their labels filled in where they weren't yet. */
-  async withLabels(tile: MapTile, objs: RawObject[], roadTexts = false): Promise<RawObject[]> {
+  /** The objects, with the texts of their labels filled in where they weren't yet (and what
+   *  `opts` asks for of the roads: `LabelTable.resolve`). */
+  async withLabels(tile: MapTile, objs: RawObject[], opts: LabelOptions = {}): Promise<RawObject[]> {
     try {
-      await tile.labels.resolve(objs, roadTexts);
+      await tile.labels.resolve(objs, opts);
     } catch (err) {
       throw named(`${tile.id}.LBL`, err);
     }

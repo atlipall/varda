@@ -8,7 +8,7 @@ import { emptyTyp, parseTyp } from '../src/img/typ';
 import { GarminMap } from '../src/map/garminMap';
 import { CONTOUR_LINE_TYPES } from '../src/map/zoom';
 import { buildStyle } from '../src/style/buildStyle';
-import { isLineLayer, styledLineTypes } from '../src/style/sourceLayers';
+import { isLineLayer, LINE_NAMES, ROAD_REFS, styledLineTypes } from '../src/style/sourceLayers';
 import { buildTile, dedupeLabels, labelParts, paddedSubdivisionBounds, polygonLabelAnchor, simplifyLine, stitchLines, subPixel, SubdivisionCache, decodedBytes, xyBounds } from '../src/tiles/buildTile';
 import { latToTileY, lonToTileX, tileBounds } from '../src/tiles/tileMath';
 import { nodeSource } from './helpers/nodeSource';
@@ -235,12 +235,15 @@ describe('SubdivisionCache', () => {
 
 function decode(data: Uint8Array) {
   const vt = new VectorTile(new PbfReader(data));
-  const out: Array<{ layer: string; type: number; name?: string; t: number; geom: Array<Array<{ x: number; y: number }>> }> = [];
+  const out: Array<{ layer: string; type: number; name?: string; ref?: string; t: number; geom: Array<Array<{ x: number; y: number }>> }> = [];
   for (const layer of Object.keys(vt.layers)) {
     const l = vt.layers[layer];
     for (let i = 0; i < l.length; i++) {
       const f = l.feature(i);
-      out.push({ layer, type: f.type, name: f.properties.name as string | undefined, t: f.properties.t as number, geom: f.loadGeometry() });
+      out.push({
+        layer, type: f.type, name: f.properties.name as string | undefined, ref: f.properties.ref as string | undefined,
+        t: f.properties.t as number, geom: f.loadGeometry(),
+      });
     }
   }
   return out;
@@ -275,7 +278,8 @@ describe.skipIf(!hasRealData)('buildTile on real data', () => {
     const fRoads = async (z: number) => {
       const [x, y] = [lonToTileX(-19.0, z), latToTileY(64.05, z)];
       const feats = decode((await buildTile(map, new SubdivisionCache(), z, x, y)).data);
-      return feats.filter((f) => isLineLayer(f.layer) && f.layer !== 'line-names' && /^F\d+/.test(f.name ?? '')).length;
+      // GPSmap.is: "~[0x06]F208" and the name; the number is the road's `ref`.
+      return feats.filter((f) => isLineLayer(f.layer) && ![LINE_NAMES, ROAD_REFS].includes(f.layer) && /^F\d+/.test(f.ref ?? f.name ?? '')).length;
     };
     expect(await fRoads(8)).toBeGreaterThan(0);
     expect(await fRoads(7)).toBeGreaterThan(0);
@@ -326,6 +330,9 @@ describe.skipIf(!hasRealData)('buildTile on real data', () => {
         } else if (f.layer === 'area-labels') {
           expect(f.type).toBe(1);
           expect(f.name).toBeTruthy();
+        } else if (f.layer === ROAD_REFS) {
+          expect(f.ref).toBeTruthy();
+          expect(f.name).toBeUndefined();
         } else if (f.layer !== 'line-names') expect(f.layer).toBe('points');
         if (f.name && isLineLayer(f.layer) && !['line-names', 'contours'].includes(f.layer)) {
           for (const part of f.geom) {
@@ -350,6 +357,56 @@ describe.skipIf(!hasRealData)('buildTile on real data', () => {
       for (const name of layers) if (name !== 'l-other' && !/^[lp]\d+$/.test(name)) expect(drawnFrom.has(name)).toBe(true);
       expect(layers.has(lon < -20 ? 'area-labels' : 'contours')).toBe(true);
     }
+  });
+
+  test('a numbered road has its name and its number (Hafravatnsvegur, 431), drawn where the road is', async () => {
+    const z = 14;
+    const [x, y] = [lonToTileX(-21.68, z), latToTileY(64.12, z)];
+    const feats = decode((await buildTile(map, new SubdivisionCache(), z, x, y)).data);
+    const road = feats.filter((f) => /^l\d+$/.test(f.layer) && f.ref === '431');
+    expect(road.length).toBeGreaterThan(0);
+    for (const f of road) expect(f).toMatchObject({ type: 2, name: 'HAFRAVATNSVEGUR' });
+    // The name goes to the street names' layer, the number to the shields' (on pieces of the road).
+    expect(feats.some((f) => f.layer === 'line-names' && f.name === 'HAFRAVATNSVEGUR')).toBe(true);
+    const shields = feats.filter((f) => f.layer === ROAD_REFS && f.ref === '431');
+    expect(shields.length).toBeGreaterThan(0);
+    const roadParts = new Set(road.flatMap((f) => f.geom.map((p) => JSON.stringify(p))));
+    for (const f of shields) for (const part of f.geom) expect(roadParts.has(JSON.stringify(part))).toBe(true);
+
+    // The geometry: every point of the drawn road lies on the road as decoded from the map (its
+    // NET label reads 431), projected to this tile.
+    const [w, s, e, n] = tileBounds(z, x, y);
+    const toTile = (mx: number, my: number): [number, number] => {
+      const [lon, lat] = [(mx * 360) / 2 ** 24, (my * 360) / 2 ** 24];
+      const fy = (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2 * 2 ** z - y;
+      return [((lon + 180) / 360 * 2 ** z - x) * 4096, fy * 4096];
+    };
+    const segments: Array<[[number, number], [number, number]]> = [];
+    const bits = map.levelForZoom(z)!;
+    for (const tile of map.tiles) {
+      for (const sd of tile.byLevel.get(bits) ?? []) {
+        const [sw, ss, se, sn] = subdivisionBounds(sd).map((v) => (v * 360) / 2 ** 24);
+        if (se < w || sw > e || sn < s || ss > n) continue;
+        const objs = await map.decode(tile, sd, { labels: false });
+        await map.withLabels(tile, objs, { roadLabels: true });
+        for (const o of objs) {
+          if (o.road?.ref !== '431') continue;
+          for (let i = 2; i < o.xy.length; i += 2) segments.push([toTile(o.xy[i - 2], o.xy[i - 1]), toTile(o.xy[i], o.xy[i + 1])]);
+        }
+      }
+    }
+    expect(segments.length).toBeGreaterThan(0);
+    const toSegment = ({ x: px, y: py }: { x: number; y: number }, [[ax, ay], [bx, by]]: [[number, number], [number, number]]) => {
+      const [dx, dy] = [bx - ax, by - ay];
+      const k = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(px - ax - k * dx, py - ay - k * dy);
+    };
+    let points = 0;
+    for (const f of road) for (const part of f.geom) for (const p of part) {
+      points++;
+      expect(Math.min(...segments.map((sg) => toSegment(p, sg)))).toBeLessThan(1.5);
+    }
+    expect(points).toBeGreaterThanOrEqual(4);
   });
 
   test('a tile far out at sea is empty', async () => {
