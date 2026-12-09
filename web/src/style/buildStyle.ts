@@ -3,6 +3,7 @@ import type { LineStyle, RgbaImage, Typ } from '../img/typ';
 import { CONTOUR_LINE_TYPES, DEM_MAX_ZOOM, DEM_MIN_ZOOM, DEM_TILE_SIZE, MAX_ZOOM, MIN_ZOOM } from '../map/zoom';
 import { BACKGROUND, DEFAULT_LINE, DEFAULT_LINE_PRIORITY, LINE_PRIORITY, LINE_STYLES, POLYGON_COLORS, SKIP_POLYGONS } from './fallback';
 import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer as lineSourceLayer, OTHER_LINES, POINTS, styledLineTypes } from './sourceLayers';
+import { scaleLayerText } from './textScale';
 
 export const FONT_REGULAR = 'Noto Sans Regular';
 const FONT_ITALIC = 'Noto Sans Italic';
@@ -71,6 +72,8 @@ export interface StyleOptions {
   /** The credit shown with the map (HTML). */
   attribution?: string;
   sprite?: string;
+  /** How much larger than written the map's text is drawn (Settings → Map text); 1 by default. */
+  textScale?: number;
 }
 
 export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecification; images: Map<string, RgbaImage> } {
@@ -173,7 +176,8 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
     sources,
     glyphs: opts.glyphs,
     ...(opts.sprite ? { sprite: opts.sprite } : {}),
-    layers,
+    // (`applyTextScale` changes the names' size later.)
+    layers: layers.map((l) => scaleLayerText(l, opts.textScale ?? 1)),
   };
   return { style, images };
 }

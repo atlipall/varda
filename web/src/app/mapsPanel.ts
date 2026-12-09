@@ -462,7 +462,7 @@ export class MapsUi {
   }
 
   private tabs(): El {
-    const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Maps or overlays' });
+    const bar = h('div', { class: 'tabs segmented', role: 'tablist', 'aria-label': 'Maps or overlays' });
     for (const [tab, label] of [['maps', 'Maps'], ['overlays', 'Overlays']] as const) {
       const b = h('button', { type: 'button', role: 'tab', id: `maps-tab-${tab}`, 'aria-selected': String(this.tab === tab), text: label });
       b.onclick = () => {

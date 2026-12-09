@@ -12,9 +12,23 @@ export function readSetting(key: string, fallback: boolean): boolean {
 }
 
 export function writeSetting(key: string, value: boolean): void {
+  writeChoice(key, value ? '1' : '0');
+}
+
+/** A preference that is one of `choices` (`fallback` when none is stored, or an unknown one). */
+export function readChoice<T extends string>(key: string, choices: readonly T[], fallback: T): T {
   try {
-    localStorage.setItem(storageName(key), value ? '1' : '0');
+    const v = localStorage.getItem(storageName(key));
+    return choices.includes(v as T) ? (v as T) : fallback;
   } catch {
-    // not remembered; the switch still works for this session
+    return fallback;
+  }
+}
+
+export function writeChoice(key: string, value: string): void {
+  try {
+    localStorage.setItem(storageName(key), value);
+  } catch {
+    // not remembered; the switch or choice still holds for this session
   }
 }

@@ -5,6 +5,7 @@ import { backupFileName, makeBackup, parseBackup, toStore } from '../saved/backu
 import { deletions, noteDeleted, setDeletions } from '../saved/deleted';
 import { shareFile } from '../gpx/export';
 import { coordsText } from './route';
+import { withMapText } from './mapText';
 import { acceptDrops, extensions } from '../ui/drop';
 import { editName, renameButton } from '../ui/rename';
 
@@ -67,7 +68,7 @@ export class SavedPanel {
       if (e.id === 'saved-star' && !map.hasImage('saved-star')) map.addImage('saved-star', starImage(), { pixelRatio: 2 });
     });
     map.addSource('saved', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    map.addLayer({
+    map.addLayer(withMapText({
       id: 'saved-pins',
       type: 'symbol',
       source: 'saved',
@@ -82,7 +83,7 @@ export class SavedPanel {
         'text-optional': true,
       },
       paint: { 'text-color': '#4a3700', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
-    });
+    }));
     map.on('click', 'saved-pins', (e) => {
       const id = e.features?.[0]?.properties?.id;
       const pin = this.items.find((s) => s.id === id);

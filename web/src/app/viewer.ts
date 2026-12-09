@@ -36,6 +36,7 @@ import { OverlayMap } from './overlayMap';
 import type { TilePool } from '../worker/pool';
 import { carryOver, openSource, parseTileUrl, type MapSource } from './mapSource';
 import { MapsUi } from './mapsPanel';
+import { mapTextChoice, styleAtMapText } from './mapText';
 
 /** While following the position, the view is saved at most this often (ms). */
 const FOLLOW_SAVE_MS = 10_000;
@@ -207,6 +208,7 @@ function mountViewer(lib: Library, first: MapSource, opts: ViewerOptions): void 
     writeSetting('keepAwake', keepAwake);
     syncAwake();
   };
+  mapTextChoice($('map-text-sizes'), map);
   /** Saving a pin where you are (made once the map has loaded, with the saved items). */
   let saveHere: SaveHere | null = null;
   /** Adding a photo where you are (its button left of save-a-pin). */
@@ -338,7 +340,8 @@ function mountViewer(lib: Library, first: MapSource, opts: ViewerOptions): void 
     src = next;
     pool = next.pool;
     for (const img of prev.images.keys()) if (map.hasImage(img)) map.removeImage(img);
-    map.setStyle(next.style, { transformStyle: (p, n) => carryOver(p, n, prev) });
+    // (The next map's names at the size chosen now, should it have changed since that map was opened.)
+    map.setStyle(next.style, { transformStyle: (p, n) => carryOver(p, styleAtMapText(n, next.textScale), prev) });
     preloadImages(map, next.images);
     bad = 0;
     $('badge').hidden = true;

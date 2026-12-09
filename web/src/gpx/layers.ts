@@ -1,5 +1,6 @@
 import type * as maplibregl from 'maplibre-gl';
 import type { StoredTrack } from './store';
+import { withMapText } from '../app/mapText';
 
 /** Track colours: distinct from the map's roads (orange/yellow), water (blue) and vegetation. */
 export const TRACK_COLORS = ['#d6249f', '#7c3aed', '#e03e0f', '#0891b2', '#b91c5c', '#4f46e5'];
@@ -46,7 +47,7 @@ export function addTrackLayers(map: maplibregl.Map, font: string): void {
     layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': width(2.5, 5) } });
   map.addLayer({ id: 'gpx-waypoints', type: 'circle', source: 'gpx', filter: ['==', ['geometry-type'], 'Point'],
     paint: { 'circle-radius': 5.5, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
-  map.addLayer({ id: 'gpx-waypoint-labels', type: 'symbol', source: 'gpx', filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'name'], '']],
+  map.addLayer(withMapText({ id: 'gpx-waypoint-labels', type: 'symbol', source: 'gpx', filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'name'], '']],
     layout: { 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 10 },
-    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }));
 }
