@@ -330,6 +330,23 @@ try {
   if (!/^Version [0-9a-f]{7} · \d{1,2} \w+ \d{4}, \d\d:\d\d$/.test(version)) fail(`settings version: ${version}`);
   console.log('version ok:', version);
   if (await page.$eval('#reload-app', (e) => !e.hidden)) fail('"Reload from the server" shown in a browser (it is for the Android app)');
+  // Map text: four sizes, Normal at first; Larger draws the map's names and the app's own half as
+  // large again, in place, and is kept on this device; Normal puts them back.
+  /** A symbol layer's text size and halo width as drawn now. */
+  const textOf = (id) => page.evaluate((i) => { const m = window.__app.map; return m.getLayer(i) ? { size: m.getLayoutProperty(i, 'text-size'), halo: m.getPaintProperty(i, 'text-halo-width') } : null; }, id);
+  const sizes = await page.$$eval('#map-text-sizes [role="radio"]', (bs) => bs.map((b) => ({ text: b.textContent, on: b.getAttribute('aria-checked'), h: b.getBoundingClientRect().height })));
+  if (sizes.map((b) => b.text).join() !== 'Small,Normal,Large,Larger' || sizes.filter((b) => b.on === 'true').map((b) => b.text).join() !== 'Normal') fail(`map text sizes: ${JSON.stringify(sizes)}`);
+  if (sizes.some((b) => b.h < 44)) fail(`map text buttons under 44 px: ${JSON.stringify(sizes)}`);
+  const normalText = await textOf('line-labels');
+  if (normalText?.size !== 11 || normalText.halo !== 1.2) fail(`street names at Normal: ${JSON.stringify(normalText)}`);
+  await page.click('#map-text-sizes [data-size="larger"]');
+  const largerText = { streets: await textOf('line-labels'), points: await textOf('poi-icons'), pins: await textOf('saved-pins') };
+  if (largerText.streets?.size !== 16.5 || largerText.streets.halo !== 1.8 || largerText.points?.size !== 15 || (largerText.pins && largerText.pins.size !== 18)) fail(`map text at Larger: ${JSON.stringify(largerText)}`);
+  if ((await page.$eval('#map-text-sizes [data-size="larger"]', (b) => b.getAttribute('aria-checked'))) !== 'true') fail('Larger not ticked after a tap');
+  if ((await page.evaluate(() => localStorage.getItem('mapText'))) !== 'larger') fail('Map text not kept on this device');
+  await page.screenshot({ path: `${OUT}settings-map-text.png` });
+  await page.click('#map-text-sizes [data-size="normal"]');
+  if ((await textOf('line-labels'))?.size !== 11) fail(`street names back at Normal: ${JSON.stringify(await textOf('line-labels'))}`);
   await page.keyboard.press('Escape');
   if (await page.$eval('#settings', (e) => !e.hidden)) fail('Escape did not close Settings');
   const browserSize = await page.$eval('#menu-button', (e) => Math.round(e.getBoundingClientRect().width));
@@ -1610,6 +1627,8 @@ try {
   if (!(await buttonShown())) fail('map button hidden');
   await page.click('#menu-button');
   await page.click('#settings-open');
+  // Map text at Larger while switching maps (checked once the added map is shown, below).
+  await page.click('#map-text-sizes [data-size="larger"]');
   await page.click('#settings-map');
   await page.waitForSelector('#maps-panel:not([hidden]) #maps-add', { timeout: 10_000 });
   if (await page.$('#maps-panel.standalone')) fail('the Maps panel over the map is the first-start one');
@@ -1656,6 +1675,13 @@ try {
   if (focusedDir === before.pointer.dir) fail('showing the added map did not make it current');
   const g1 = await tileGen();
   if (!(await page.evaluate(() => !!window.__app.map.getSource('dem')))) fail('the added map has no hillshading from the stored set');
+  // The map switched to draws its names at the size chosen, and the app's own layers kept theirs.
+  const switchedText = await page.evaluate(() => ['line-labels', 'saved-pins'].map((i) => window.__app.map.getLayer(i) && window.__app.map.getLayoutProperty(i, 'text-size')));
+  if (switchedText[0] !== 16.5 || (switchedText[1] !== undefined && switchedText[1] !== 18)) fail(`map text after switching maps at Larger: ${JSON.stringify(switchedText)}`);
+  await page.click('#menu-button');
+  await page.click('#settings-open');
+  await page.click('#map-text-sizes [data-size="normal"]');
+  await page.click('#settings-close');
   await page.waitForFunction(() => window.__app?.placesReady === true, { timeout: 600_000 });
 
   // Switching from the map button keeps the place and zoom and the app's own layers and icons.

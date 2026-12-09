@@ -6,6 +6,7 @@ const readers = () => import('../overlays/read');
 import { addOverlay, deleteOverlay, getOverlayFeatures, listOverlays, putOverlay, type OverlaySource, type StoredOverlay } from '../overlays/store';
 import { newId } from '../saved/saved';
 import { fitClearOf } from './listButtons';
+import { withMapText } from './mapText';
 
 /** "195 places · 23 areas" */
 export function overlaySummary(c: StoredOverlay['counts']): string {
@@ -73,20 +74,20 @@ export class OverlayMap {
       paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': ['get', 'fillOpacity'] } }, underNames);
     map.addLayer({ id: `overlay-line:${o.id}`, type: 'line', source: src, filter: k('area', 'line'), layout: { visibility, 'line-join': 'round' },
       paint: { 'line-color': ['get', 'line'], 'line-opacity': ['get', 'lineOpacity'], 'line-width': ['get', 'lineWidth'] } }, underNames);
-    map.addLayer({ id: `overlay-line-label:${o.id}`, type: 'symbol', source: src, filter: ['all', k('line'), ['!=', ['get', 'name'], '']],
+    map.addLayer(withMapText({ id: `overlay-line-label:${o.id}`, type: 'symbol', source: src, filter: ['all', k('line'), ['!=', ['get', 'name'], '']],
       layout: { visibility, 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': 12 },
-      paint: { 'text-color': ['get', 'line'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }, underPoints);
+      paint: { 'text-color': ['get', 'line'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }), underPoints);
     map.addLayer({ id: `overlay-point:${o.id}`, type: 'circle', source: src, filter: k('point'), layout: { visibility },
       paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 14, 5], 'circle-color': ['get', 'fill'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } }, underPoints);
     // Names from town zoom on: further out, a city's worth of places would be a heap of names.
-    map.addLayer({ id: `overlay-label:${o.id}`, type: 'symbol', source: src, minzoom: 11, filter: ['all', k('point', 'label'), ['!=', ['get', 'name'], '']],
+    map.addLayer(withMapText({ id: `overlay-label:${o.id}`, type: 'symbol', source: src, minzoom: 11, filter: ['all', k('point', 'label'), ['!=', ['get', 'name'], '']],
       layout: {
         visibility,
         'text-field': ['get', 'name'], 'text-font': [font], 'text-size': 12, 'text-max-width': 9, 'text-optional': true,
         'text-anchor': ['case', ['==', ['get', 'k'], 'point'], 'top', 'center'],
         'text-offset': ['case', ['==', ['get', 'k'], 'point'], ['literal', [0, 0.7]], ['literal', [0, 0]]],
       },
-      paint: { 'text-color': ['get', 'line'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }, underPoints);
+      paint: { 'text-color': ['get', 'line'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }), underPoints);
   }
 
   /** Overlay `o`'s layers on the map. */

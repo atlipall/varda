@@ -118,6 +118,7 @@ export class RoutePlanner {
     // Waypoints: numbered dark-blue circles (a tap offers to remove one).
     map.addSource('route-vias', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'route-via', type: 'circle', source: 'route-vias', paint: { 'circle-color': '#1d3f8f', 'circle-radius': 10, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+    // (Its number stays 12 px with any Map text size: it fills a circle of a fixed size.)
     map.addLayer({ id: 'route-via-number', type: 'symbol', source: 'route-vias', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': [FONT_REGULAR], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff' } });
     $<HTMLInputElement>('route-froads').checked = this.allow;
     $('route-go').onclick = () => void this.route();

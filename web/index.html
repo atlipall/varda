@@ -314,9 +314,11 @@
       /* No top padding over the map, so the tabs stick at the panel's edge with nothing above them. */
       #maps-panel:not(.standalone) { padding-top: 0; }
       #maps-panel:not(.standalone) > .tracks-head { padding-top: 8px; }
-      .maps-ui .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; margin: 2px 0 6px; padding: 2px; border-radius: 9px; background: #eef0f3; }
-      .maps-ui .tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: calc(15 * var(--px)); cursor: pointer; }
-      .maps-ui .tabs button[aria-selected="true"] { background: #fff; font-weight: 600; box-shadow: 0 1px 3px #0002; }
+      /* A segmented control: the Maps panel's tabs, Settings' Map text. */
+      .segmented { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: #eef0f3; }
+      .segmented button { flex: 1; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: calc(15 * var(--px)); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .segmented button:is([aria-selected="true"], [aria-checked="true"]) { background: #fff; font-weight: 600; box-shadow: 0 1px 3px #0002; }
+      .maps-ui .tabs { position: sticky; top: 0; z-index: 1; margin: 2px 0 6px; }
       .maps-ui .swatch { flex: none; display: inline-block; width: 14px; height: 14px; margin: 0 4px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; }
       .maps-ui .title .swatch { margin: 0 10px 0 0; vertical-align: 1px; }
       .maps-ui .overlay-list > .split:first-child { border-top: 0; }
@@ -345,6 +347,9 @@
       /* Settings (⋯ → Settings): groups of rows, each group under a small heading. */
       #settings h3 { margin: 14px 0 2px; font-size: calc(12 * var(--px)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #667; }
       #settings .item { display: block; width: 100%; min-height: 48px; padding: 12px 0; border: 0; border-top: 1px solid #0001; background: none; font-size: calc(16 * var(--px)); text-align: left; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      /* Settings' Map text: a segmented choice of four sizes under its name. */
+      #settings #map-text { cursor: default; }
+      #map-text .segmented { margin-top: 8px; }
       .tracks-head .close { margin-right: -4px; }
       #tracks-empty, #saved-empty { margin: 4px 0 8px; color: #556; font-size: calc(14 * var(--px)); }
       #track-list, #saved-list { list-style: none; margin: 0; padding: 0; }
@@ -584,6 +589,7 @@
       </div>
       <h3>Map</h3>
       <button id="settings-map" class="item"><span id="map-name"><span id="map-file"></span><span id="map-dem"></span></span></button>
+      <div id="map-text" class="item"><span id="map-text-label">Map text</span><div id="map-text-sizes" class="segmented" role="radiogroup" aria-labelledby="map-text-label"></div></div>
       <h3>Location and guidance</h3>
       <button id="keep-awake" class="item" role="switch" aria-checked="true">Keep screen on while locating</button>
       <button id="ask-highlands" class="item" role="switch" aria-checked="false">Ask before rerouting in the highlands</button>
