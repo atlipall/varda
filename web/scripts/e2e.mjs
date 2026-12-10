@@ -1905,6 +1905,9 @@ try {
   const carZoom = await page.evaluate(() => ['#menu-button', '#map .trip-record-button', '#map .locate-button', '#trip-pill'].map((q) => document.querySelector(q).currentCSSZoom));
   const menuButton = await page.$eval('#menu-button', (e) => Math.round(e.getBoundingClientRect().width));
   if (carZoom.some((z) => z !== 1.5) || menuButton !== 66) fail(`car-sized controls in the Android app on a big screen: zoom ${carZoom}, menu button ${menuButton} px`);
+  // The map's names too: Normal there is drawn as the phone's Larger (11 px street names → 16.5).
+  const carText = await page.evaluate(() => window.__app.map.getLayoutProperty('line-labels', 'text-size'));
+  if (carText !== 16.5) fail(`car-sized map text at Normal: ${carText}`);
   console.log('car-sized controls ok');
   // The Android app's "Reload from the server": the page loads again, into the map.
   await page.click('#menu-button');

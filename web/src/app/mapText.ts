@@ -10,9 +10,16 @@ const IDS = MAP_TEXT_SIZES.map((s) => s.id);
 export const readMapText = (): MapTextSize => readChoice<MapTextSize>(KEY, IDS, DEFAULT_MAP_TEXT);
 export const writeMapText = (size: MapTextSize): void => writeChoice(KEY, size);
 
+/** In the Android app on a head unit's screen (`car-size`, startup.ts) every size is this much
+ *  larger, like the controls: the map is read at arm's length there, and below Larger its names
+ *  were too small in the car. */
+const CAR_TEXT = 1.5;
+
+const isCarSize = () => typeof document !== 'undefined' && document.body.classList.contains('car-size');
+
 /** How much larger than written the map's text is drawn now. */
-export function mapTextScale(size: MapTextSize = readMapText()): number {
-  return MAP_TEXT_SIZES.find((s) => s.id === size)!.scale;
+export function mapTextScale(size: MapTextSize = readMapText(), carSize = isCarSize()): number {
+  return MAP_TEXT_SIZES.find((s) => s.id === size)!.scale * (carSize ? CAR_TEXT : 1);
 }
 
 /** One of the app's own symbol layers (route, pins, tracks, overlays), with its text at the size

@@ -535,7 +535,7 @@
       .place-menu button:first-of-type { border-color: var(--accent); background: var(--accent); color: #fff; }
       /* Car-sized controls: in the Android app on a big screen (a head unit, read at arm's length
          while driving), the controls over the map are drawn 1.5 times bigger (buttons 66 px; Android
-         Auto asks for 76 dp), the cards 1.25 times and the guidance 1.1 times. The map itself isn't scaled. `car-size` is set
+         Auto asks for 76 dp), the cards 1.25 times and the guidance 1.1 times. The map itself isn't scaled, only its names (CAR_TEXT, mapText.ts). `car-size` is set
          from the screen's size (startup.ts), not the window's, so the keyboard shrinking the page
          doesn't shrink the controls. */
       body.car-size {

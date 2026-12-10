@@ -91,6 +91,11 @@ describe('the Map text setting', () => {
     expect(mapTextScale()).toBe(1.5);
     expect(mapTextScale('small')).toBe(0.85);
     expect(mapTextScale('large')).toBe(1.25);
+    // On a head unit (car-sized controls) every size is half as big again: Normal there is
+    // the phone's Larger.
+    expect(mapTextScale('normal', true)).toBe(1.5);
+    expect(mapTextScale('larger', true)).toBe(2.25);
+    expect(mapTextScale('small', true)).toBeCloseTo(1.275);
     const pins = withMapText({ id: 'p', type: 'symbol', source: 's', layout: { 'text-size': 12 } } as LayerSpecification) as unknown as Sym;
     expect(pins.layout!['text-size']).toBe(18);
   });
