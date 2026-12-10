@@ -12,7 +12,8 @@ import type { RoadClass } from './roadClass';
  * it crosses. Roads that cross without a shared point are left apart (a bridge over a road).
  *
  * Nodes are only where lines end, meet or join; an edge runs along its line between two of them,
- * and its shape is the line's own points (the lines are views into the decoded map, not copies).
+ * and its shape is the line's own points (copied out of the decoded map, so the map's cache can
+ * let a subdivision go).
  */
 
 /** A drawn line people can walk along: its points in map units (x, y in turn), and its road of the
@@ -140,19 +141,33 @@ function nearestSegment(lines: WalkLine[], grid: SegmentGrid, x: number, y: numb
   return best;
 }
 
-/** Where segments a–b and c–d cross (fractions along each), when they do away from their ends. */
-function crossing(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): { t: number; u: number } | null {
-  const rx = bx - ax;
-  const ry = by - ay;
-  const sx = dx - cx;
-  const sy = dy - cy;
+/**
+ * Where segment j of line points `a` and segment m of `b` cross or touch (fractions along each).
+ * A segment's first point counts unless it's its line's start, its last point never (it's the
+ * next segment's first): so a point of one line lying on the other is found once. Line ends are
+ * left to the joins, and two lines' points at one spot are already a shared node.
+ */
+function crossing(a: Int32Array, j: number, b: Int32Array, m: number): { t: number; u: number } | null {
+  const ax = a[2 * j];
+  const ay = a[2 * j + 1];
+  const rx = a[2 * j + 2] - ax;
+  const ry = a[2 * j + 3] - ay;
+  const cx = b[2 * m];
+  const cy = b[2 * m + 1];
+  const sx = b[2 * m + 2] - cx;
+  const sy = b[2 * m + 3] - cy;
   const den = rx * sy - ry * sx;
   if (!den) return null;
   const qx = cx - ax;
   const qy = cy - ay;
   const t = (qx * sy - qy * sx) / den;
   const u = (qx * ry - qy * rx) / den;
-  return t > EPS && t < 1 - EPS && u > EPS && u < 1 - EPS ? { t, u } : null;
+  const tEnd = Math.abs(t) <= EPS;
+  const uEnd = Math.abs(u) <= EPS;
+  if (tEnd && uEnd) return null;
+  const tIn = tEnd ? j > 0 : t > EPS && t < 1 - EPS;
+  const uIn = uEnd ? m > 0 : u > EPS && u < 1 - EPS;
+  return tIn && uIn ? { t: tEnd ? 0 : t, u: uEnd ? 0 : u } : null;
 }
 
 /** The point at `at` along a line (point index plus fraction). */
@@ -255,7 +270,7 @@ export function buildWalkGraph(lines: WalkLine[]): WalkGraph {
       if (near) joins.push([vertexNode(x, y), pointOn(near.li, near.j, near.t), near.m]);
     }
   });
-  // Trails cross other lines without a shared point: a node where they cross.
+  // Trails cross other lines without a shared point, or one's point lies on the other: a node there.
   const seen = new Set<number>();
   lines.forEach((l, li) => {
     if (l.net >= 0) return;
@@ -273,7 +288,7 @@ export function buildWalkGraph(lines: WalkLine[]): WalkGraph {
           if (seen.has(id)) continue;
           seen.add(id);
           const b = lines[lk].xy;
-          const x = crossing(a[2 * j], a[2 * j + 1], a[2 * j + 2], a[2 * j + 3], b[2 * m], b[2 * m + 1], b[2 * m + 2], b[2 * m + 3]);
+          const x = crossing(a, j, b, m);
           if (!x) continue;
           const v = pointOn(li, j, x.t);
           along[lk].push([m + x.u, v]);

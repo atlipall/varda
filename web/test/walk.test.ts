@@ -35,6 +35,15 @@ describe('the walking network', () => {
     expect(w?.points).toEqual([[100, 100], [100, 0], [200, 0]]);
   });
 
+  test("a trail point lying on a road, or a road point on a trail, joins them there", () => {
+    // The trail's middle point is on the road between its points.
+    const onRoad = way([road([[0, 0], [200, 0]]), line([[100, 300], [100, 0], [150, -300]])], [100, 300], [200, 0]);
+    expect(onRoad?.points).toEqual([[100, 300], [100, 0], [200, 0]]);
+    // The road's middle point is on the trail between its points.
+    const onTrail = way([road([[0, 300], [100, 0], [200, 0]]), line([[100, 300], [100, -300]])], [100, 300], [200, 0]);
+    expect(onTrail?.points).toEqual([[100, 300], [100, 0], [200, 0]]);
+  });
+
   test('roads crossing without a shared point stay apart (a bridge)', () => {
     expect(way([road([[0, 0], [200, 0]], 1), road([[100, -100], [100, 100]], 2)], [100, 100], [200, 0])).toBeNull();
   });

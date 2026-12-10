@@ -1,6 +1,6 @@
 import type { GarminMap } from '../map/garminMap';
 import { EDGE_FROAD, GraphBuilder, TOP_RANK, type RoadGraph } from './graph';
-import { eachNode, NodeRecord, nodePosition, parseNodHeader, type NodNode } from './nod';
+import { eachNode, NodeRecord, nodePosition, parseNodHeader, type NodHeader, type NodNode } from './nod';
 import { CLASS_CAP_KMH, type RoadClass, type RoadClasses } from './roadClass';
 
 /** Garmin road speed classes (Table A bits 0-2) in km/h, as mkgmap documents them. */
@@ -14,6 +14,10 @@ export const NOD_UNIT_M = 2.4;
 /** Table A access bit: closed to cars (mkgmap's TABAACCESS_FLAG_NO_CAR). Footpaths on OSM-based
  *  maps carry it; so do a few closed tracks and pedestrian streets on GPSmap.is. */
 export const ACCESS_NO_CAR = 0x01;
+/** Table A access bit: closed to people on foot (mkgmap's TABAACCESS_FLAG_NO_FOOT). Most road
+ *  tunnels and Reykjavík's motorway ramps carry it on GPSmap.is (not Hvalfjarðargöng, which is
+ *  part of the Hringvegur's road), motorways on OSM-based maps. */
+export const ACCESS_NO_FOOT = 0x10;
 
 export function nodUnitM(flags: number): number {
   return NOD_UNIT_M * 2 ** ((flags >> 5) & 7);
@@ -81,12 +85,11 @@ export async function buildNetwork(map: GarminMap, classes: RoadClasses): Promis
   const b = new GraphBuilder();
   const at = { x: 0, y: 0 };
   let idsBuffer = new Int32Array(0);
+  const noFoot = noFootCache(map);
   for (const [i, tile] of map.tiles.entries()) {
-    const nod = await map.readSubfile(`${tile.id}.NOD`);
-    if (!nod) continue;
-    const hdr = parseNodHeader(nod);
-    const nod1 = nod.subarray(hdr.nod1.offset, hdr.nod1.offset + hdr.nod1.length);
-    const nod2 = nod.subarray(hdr.nod2.offset, hdr.nod2.offset + hdr.nod2.length);
+    const read = await readTileNod(map, i);
+    if (!read) continue;
+    const { hdr, nod1, nod2 } = read;
     // Graph id + 1 by offset, 0 for none yet; one buffer for every tile, grown to the largest.
     if (idsBuffer.length < nod1.length) idsBuffer = new Int32Array(nod1.length);
     else idsBuffer.fill(0, 0, nod1.length);
@@ -105,7 +108,58 @@ export async function buildNetwork(map: GarminMap, classes: RoadClasses): Promis
     };
     const tileClasses = new Map(classes[tile.id] ?? []);
     const unitM = nodUnitM(hdr.flags);
-    eachNode(nod1, nod2, hdr, (rec) => addArcs(b, rec, nodes, tileClasses, i, unitM));
+    // The roads closed to people on foot too, while the NOD is read (walks to a road need them).
+    const closed = new Set<number>();
+    eachNode(nod1, nod2, hdr, (rec) => {
+      addNoFoot(rec, closed);
+      addArcs(b, rec, nodes, tileClasses, i, unitM);
+    });
+    noFoot.set(i, Promise.resolve(closed));
   }
   return b.build();
+}
+
+/** A tile's NOD subfile (by tile index), its header and NOD1/NOD2; null when it has none. */
+async function readTileNod(map: GarminMap, tile: number): Promise<{ hdr: NodHeader; nod1: Uint8Array; nod2: Uint8Array } | null> {
+  const nod = await map.readSubfile(`${map.tiles[tile].id}.NOD`);
+  if (!nod) return null;
+  const hdr = parseNodHeader(nod);
+  return {
+    hdr,
+    nod1: nod.subarray(hdr.nod1.offset, hdr.nod1.offset + hdr.nod1.length),
+    nod2: nod.subarray(hdr.nod2.offset, hdr.nod2.offset + hdr.nod2.length),
+  };
+}
+
+function addNoFoot(rec: NodeRecord, out: Set<number>): void {
+  for (let k = 0; k < rec.count; k++) if (rec.access[k] & ACCESS_NO_FOOT) out.add(rec.net[k]);
+}
+
+/** Per map (by tile index): the NET offsets of the tile's roads closed to people on foot. Filled
+ *  by buildNetwork, or read from the tile's NOD on first use (a walk needs no routing network). */
+const noFootByMap = new WeakMap<GarminMap, Map<number, Promise<Set<number>>>>();
+
+function noFootCache(map: GarminMap): Map<number, Promise<Set<number>>> {
+  let byTile = noFootByMap.get(map);
+  if (!byTile) noFootByMap.set(map, (byTile = new Map()));
+  return byTile;
+}
+
+export function noFootRoads(map: GarminMap, tile: number): Promise<Set<number>> {
+  const byTile = noFootCache(map);
+  let nets = byTile.get(tile);
+  if (!nets) {
+    nets = readNoFoot(map, tile);
+    byTile.set(tile, nets);
+    // A failed read is tried again next time.
+    nets.catch(() => byTile.delete(tile));
+  }
+  return nets;
+}
+
+async function readNoFoot(map: GarminMap, tile: number): Promise<Set<number>> {
+  const out = new Set<number>();
+  const read = await readTileNod(map, tile);
+  if (read) eachNode(read.nod1, read.nod2, read.hdr, (rec) => addNoFoot(rec, out));
+  return out;
 }

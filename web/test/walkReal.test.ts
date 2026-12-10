@@ -83,6 +83,14 @@ describe.skipIf(!existsSync(HIKING_2026))('walking on real data (GPSmap.is 2026 
     expect(r.segs!.some((s) => s.name)).toBe(true);
   });
 
+  test('not through Vestfjarðagöng: the map closes it to people on foot', async () => {
+    // Either end of the tunnel's Önundarfjörður–Ísafjörður arm: 4.1 km through it, and no other
+    // way on foot in the box round them. (Hvalfjarðargöng isn't marked: it's one road with the
+    // Hringvegur round it.)
+    const r = await walk([-23.3429, 66.029], [-23.2765, 66.0544]);
+    expect(r.status !== 'ok' || r.metres > 30_000).toBe(true);
+  });
+
   test('too far to walk', async () => {
     expect((await walk([-21.9, 64.14], [-18.1, 65.68])).status).toBe('too-far-to-walk');
   });

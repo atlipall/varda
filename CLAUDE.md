@@ -80,10 +80,15 @@ npm run icons                           # redraw the app's and Android app's ico
   end"); the legs on foot are lines now, not two points. GPSmap.is has no routing data for its
   trails (all its 2026 editions have the same NOD; "Hiking" only shows the trails from further
   out): they are type 0x14 (`trailLines` in `conventions.ts`), and meet roads without a shared
-  point, so ends join the nearest line within 15 m and trails get nodes where they cross lines.
+  point, so ends join the nearest line within 15 m and trails get nodes where they cross lines
+  (or one's point lies on the other). Walks keep off roads the map closes to people on foot
+  (Table A access bit 0x10, `noFootRoads` in `network.ts`, read per tile from the NOD): most
+  tunnels and Reykjavík's motorway ramps on GPSmap.is, motorways on OSM maps; Hvalfjarðargöng
+  isn't marked (it's part of the Hringvegur's one road record), so a walk can still go through it.
+  The walk's subdivisions are decoded four at a time (a 95 km walk reads hundreds).
   Owner's choice: "Also walking routes" (not only the last stretch). Open: navigation guides
   only the driven part (the walk at the end isn't guided); walking times ignore hills (the .hgt
-  could give Tobler times); gaps between trails stop a walk ("No way on foot…").
+  could give Tobler times); gaps between trails stop a walk ("No way on foot…"); Hvalfjarðargöng.
 
 - **Shipped 2026-12-09** (PRs #4–#6, from the GPSmap.is maker's bug email; merged before a phone
   test): power lines and other TYP line pictures drawn with `line-pattern` (`isDash` in

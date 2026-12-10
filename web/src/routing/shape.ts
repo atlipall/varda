@@ -5,6 +5,7 @@ import { boundsOf, paddedSubdivisionBounds } from '../tiles/buildTile';
 import { EDGE_FROAD, edgeSource, metresBetween, UNITS_PER_DEG, type NodeIndex, type RoadGraph, type Route } from './graph';
 import type { RoadSeg, Shaped } from './plan';
 import type { RoadClass, RoadClasses } from './roadClass';
+import { noFootRoads } from './network';
 import { followRoad, incoming, linesThrough, type RoadLine, type RoadLines } from './snap';
 import type { WalkLine, WalkLines } from './walk';
 
@@ -261,10 +262,15 @@ export function roadLineSource(map: GarminMap, decode: (tile: MapTile, sd: Subdi
 /** Ferries are routable lines nobody walks (Garmin types 0x1a, 0x1b). */
 const FERRY = new Set([0x1a, 0x1b]);
 
+/** Subdivisions decoded at a time for a walk: a long walk's box reaches hundreds, and only their
+ *  walkable lines are kept, so not all of them are held decoded at once. */
+const WALK_DECODE_AT_ONCE = 4;
+
 /**
  * Lines to walk along (see ./walk.ts): in the finest-level subdivisions that reach the box (map
- * units), the routable lines but ferries, and the lines of the map's trail types
- * (`conventions.trailLines`) that aren't routable, each with its road class from `classes`.
+ * units), the routable lines but ferries and roads closed to people on foot (tunnels, motorways),
+ * and the lines of the map's trail types (`conventions.trailLines`) that aren't routable, each
+ * with its road class from `classes`.
  */
 export function walkLineSource(map: GarminMap, decode: (tile: MapTile, sd: Subdivision) => Promise<RawObject[]>, classes: RoadClasses): WalkLines {
   const grid = gridOf(map);
@@ -274,18 +280,31 @@ export function walkLineSource(map: GarminMap, decode: (tile: MapTile, sd: Subdi
     const ry = (n - s) / 2;
     const out: WalkLine[] = [];
     const near = subdivisionsNear(grid, w + rx, s + ry, rx, ry);
-    const decoded = await Promise.all(near.map((k) => decode(map.tiles[grid.tileOf[k]], grid.sds[k])));
-    near.forEach((k, n) => {
+    const walkable = async (k: number) => {
       const i = grid.tileOf[k];
       const trails = map.tiles[i].conventions.trailLines;
-      for (const o of decoded[n]) {
+      const [objects, noFoot] = await Promise.all([decode(map.tiles[i], grid.sds[k]), noFootRoads(map, i)]);
+      const lines: WalkLine[] = [];
+      for (const o of objects) {
         if (o.kind !== 'line' || o.xy.length < 4) continue;
         const routable = o.labelSrc === 'net';
-        if (routable ? FERRY.has(o.type) : !trails.includes(o.type)) continue;
+        if (routable ? FERRY.has(o.type) || noFoot.has(o.label) : !trails.includes(o.type)) continue;
         // A copy: a view would keep the whole subdivision's points after the cache lets it go.
-        out.push({ xy: o.xy.slice(), tile: i, net: routable ? o.label : -1, cls: routable ? (classOf[i].get(o.label) ?? 0) : 0 });
+        lines.push({ xy: o.xy.slice(), tile: i, net: routable ? o.label : -1, cls: routable ? (classOf[i].get(o.label) ?? 0) : 0 });
       }
-    });
+      return lines;
+    };
+    // A few at a time, each taking the next subdivision when it's done; kept in order.
+    const found: WalkLine[][] = [];
+    let next = 0;
+    const take = async () => {
+      while (next < near.length) {
+        const k = next++;
+        found[k] = await walkable(near[k]);
+      }
+    };
+    await Promise.all(Array.from({ length: WALK_DECODE_AT_ONCE }, take));
+    for (const lines of found) for (const l of lines) out.push(l);
     return out;
   };
 }

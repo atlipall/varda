@@ -208,7 +208,9 @@ const WALK_TO_ROAD_MAX_M = 25_000;
 async function walkToRoadFrom(g: RoadGraph, walkLines: WalkLines, p: LonLat, straightM: number, allowFRoads: boolean): Promise<LonLat[] | null> {
   let kept = walksToRoad.get(g);
   if (!kept) walksToRoad.set(g, (kept = new Map()));
-  const key = `${p[0]},${p[1]},${allowFRoads}`;
+  // straightM too: a place's way is weighed against a different straight walk as a start and as
+  // an end (the snapper's anchors differ).
+  const key = `${p[0]},${p[1]},${straightM},${allowFRoads}`;
   if (kept.has(key)) return kept.get(key)!;
   const way = await findWalkToRoad(g, walkLines, p, straightM, allowFRoads);
   kept.set(key, way);
