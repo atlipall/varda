@@ -71,6 +71,14 @@ npm run icons                           # redraw the app's and Android app's ico
 
 ## Open work (update this when it changes)
 
+- **`map-font` branch (2026-12-13), on the development site:** Settings → Map font (Noto Sans,
+  Roboto, Open Sans), because the thin Noto Sans with its 1.2 px white halo was hard to read.
+  Roboto Medium and Open Sans Semibold (plus their italics) get two thirds of the halo
+  (`style/mapFont.ts`; styles stay written in Noto Sans and `swapFont` swaps at draw time).
+  Comparison shots and the script that made them: `.scratch/font-shots/`, `.scratch/font-shots.mjs`.
+  Waiting for the owner's phone and car test; then maybe one font becomes the default and the
+  setting goes.
+
 - **Shipped 2026-12-09** (PRs #4–#6, from the GPSmap.is maker's bug email; merged before a phone
   test): power lines and other TYP line pictures drawn with `line-pattern` (`isDash` in
   `img/typ.ts`; F-roads 0x11–0x13 now show their TYP's rails); roads show their name plus the
