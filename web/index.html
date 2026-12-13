@@ -347,9 +347,10 @@
       /* Settings (⋯ → Settings): groups of rows, each group under a small heading. */
       #settings h3 { margin: 14px 0 2px; font-size: calc(12 * var(--px)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #667; }
       #settings .item { display: block; width: 100%; min-height: 48px; padding: 12px 0; border: 0; border-top: 1px solid #0001; background: none; font-size: calc(16 * var(--px)); text-align: left; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-      /* Settings' Map text: a segmented choice of four sizes under its name. */
-      #settings #map-text { cursor: default; }
-      #map-text .segmented { margin-top: 8px; }
+      /* Settings' Map text and Map font: a segmented choice under its name. */
+      #settings #map-text, #settings #map-font { cursor: default; }
+      #map-text .segmented, #map-font .segmented { margin-top: 8px; }
+      #map-font .hint { margin: 6px 0 0; font-size: calc(13.5 * var(--px)); color: #5d6673; line-height: 1.38; }
       .tracks-head .close { margin-right: -4px; }
       #tracks-empty, #saved-empty { margin: 4px 0 8px; color: #556; font-size: calc(14 * var(--px)); }
       #track-list, #saved-list { list-style: none; margin: 0; padding: 0; }
@@ -542,8 +543,9 @@
         & :is(#topbar, #menu-button, #menu, #badge, #update, #tracks, #saved, #photos, #sync-panel, #diag-panel, #settings, #maps-panel, #trip-pill),
         & #map :is(.maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left, .place-menu .maplibregl-popup-content) { zoom: 1.5; }
         /* A head unit's screen is short: the panels take its whole height, over the buttons (each
-           has its ✕). Lengths here are zoomed, percentages aren't: 8px is 12 px on screen. */
-        & :is(#tracks, #saved, #photos, #sync-panel, #diag-panel, #settings, #maps-panel:not(.standalone)) { top: calc(env(safe-area-inset-top) + 8px); max-height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px); }
+           has its ✕). Lengths here are zoomed, percentages aren't: 8px is 12 px on screen. The
+           padding counts in that height (border-box), or a full panel ends below the screen. */
+        & :is(#tracks, #saved, #photos, #sync-panel, #diag-panel, #settings, #maps-panel:not(.standalone)) { top: calc(env(safe-area-inset-top) + 8px); max-height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px); box-sizing: border-box; }
         /* The cards beside the map less so (at 1.5 the route and guidance cards took half the screen),
            and the notes that show in their place at the same size, so neither covers the other. */
         & :is(#route-card, #here-card, #track-card, #trip-card, #here-toast, #nav-undo, #trip-note, #photo-note, #photo-check, #sync-photos-ask, #pv-sheet, #pv-top, .pv-step) { zoom: 1.25; }
@@ -590,6 +592,7 @@
       <h3>Map</h3>
       <button id="settings-map" class="item"><span id="map-name"><span id="map-file"></span><span id="map-dem"></span></span></button>
       <div id="map-text" class="item"><span id="map-text-label">Map text</span><div id="map-text-sizes" class="segmented" role="radiogroup" aria-labelledby="map-text-label"></div></div>
+      <div id="map-font" class="item"><span id="map-font-label">Map font</span><div id="map-fonts" class="segmented" role="radiogroup" aria-labelledby="map-font-label"></div><p class="hint">Roboto and Open Sans are darker, with less white round the letters.</p></div>
       <h3>Location and guidance</h3>
       <button id="keep-awake" class="item" role="switch" aria-checked="true">Keep screen on while locating</button>
       <button id="ask-highlands" class="item" role="switch" aria-checked="false">Ask before rerouting in the highlands</button>

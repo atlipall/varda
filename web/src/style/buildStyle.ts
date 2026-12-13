@@ -4,10 +4,11 @@ import { CONTOUR_LINE_TYPES, DEM_MAX_ZOOM, DEM_MIN_ZOOM, DEM_TILE_SIZE, MAX_ZOOM
 import { BACKGROUND, DEFAULT_LINE, DEFAULT_LINE_PRIORITY, LINE_PRIORITY, LINE_STYLES, POLYGON_COLORS, SKIP_POLYGONS } from './fallback';
 import { roadShield } from './shield';
 import { AREA_LABELS, areaLayer, CONTOURS, LINE_NAMES, lineLayer as lineSourceLayer, OTHER_LINES, POINTS, ROAD_REF_MIN_ZOOM, ROAD_REFS, styledLineTypes } from './sourceLayers';
-import { scaleLayerText } from './textScale';
+import { WRITTEN_ITALIC, WRITTEN_REGULAR } from './mapFont';
+import { scaleLayerText, WRITTEN_LOOK, type TextLook } from './textScale';
 
-export const FONT_REGULAR = 'Noto Sans Regular';
-const FONT_ITALIC = 'Noto Sans Italic';
+/** The fonts every style is written in; Settings → Map font draws them in another (`mapFont.ts`). */
+export { WRITTEN_REGULAR as FONT_REGULAR };
 const HALO = { 'text-halo-color': '#ffffff', 'text-halo-width': 1.2 };
 /** The road-number shield's image (`roadShield`). */
 export const ROAD_SHIELD = 'road-shield';
@@ -75,8 +76,8 @@ export interface StyleOptions {
   /** The credit shown with the map (HTML). */
   attribution?: string;
   sprite?: string;
-  /** How much larger than written the map's text is drawn (Settings → Map text); 1 by default. */
-  textScale?: number;
+  /** How the map's text is drawn (Settings → Map text and Map font); as written by default. */
+  text?: TextLook;
 }
 
 export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecification; images: Map<string, RgbaImage> } {
@@ -131,17 +132,17 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
 
   layers.push(...[
     { id: 'pg-labels', type: 'symbol', source: 'garmin', 'source-layer': AREA_LABELS,
-      layout: { 'text-field': ['get', 'name'], 'text-font': [FONT_ITALIC], 'text-size': 11, 'text-max-width': 8 },
+      layout: { 'text-field': ['get', 'name'], 'text-font': [WRITTEN_ITALIC], 'text-size': 11, 'text-max-width': 8 },
       paint: { 'text-color': '#2c5a85', ...HALO } },
     { id: 'contour-labels', type: 'symbol', source: 'garmin', 'source-layer': CONTOURS, filter: ['has', 'name'],
-      layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [FONT_REGULAR], 'text-size': 9 },
+      layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [WRITTEN_REGULAR], 'text-size': 9 },
       paint: { 'text-color': '#8a6a4a', ...HALO } },
   ] as LayerSpecification[]);
 
   const iconTypes = [...typ.points.keys()].sort((a, b) => a - b);
   for (const t of iconTypes) images.set(`pt-${t}`, typ.points.get(t)!.image);
   const hasIcon = ['in', ['get', 't'], ['literal', iconTypes]];
-  const text = { 'text-font': [FONT_REGULAR], 'text-size': 10, 'text-anchor': 'top', 'text-max-width': 8 };
+  const text = { 'text-font': [WRITTEN_REGULAR], 'text-size': 10, 'text-anchor': 'top', 'text-max-width': 8 };
   layers.push(...[
     { id: 'poi-dots', type: 'circle', source: 'garmin', 'source-layer': POINTS, filter: ['!', hasIcon],
       paint: { 'circle-radius': 2.5, 'circle-color': '#555555', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 } },
@@ -158,7 +159,7 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
   images.set(ROAD_SHIELD, roadShield());
   layers.push({ id: 'road-shields', type: 'symbol', source: 'garmin', 'source-layer': ROAD_REFS, minzoom: ROAD_REF_MIN_ZOOM,
     layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9, 300, 14, 400],
-              'text-field': ['get', 'ref'], 'text-font': [FONT_REGULAR], 'text-size': 10,
+              'text-field': ['get', 'ref'], 'text-font': [WRITTEN_REGULAR], 'text-size': 10,
               'text-rotation-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
               'icon-image': ROAD_SHIELD, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 3, 1, 3] },
     paint: { 'text-color': '#222222' } } as unknown as LayerSpecification);
@@ -167,7 +168,7 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
   // room before the points do. In a town centre the shops' dots and names otherwise take it all
   // (central Copenhagen at zoom 14: 520 points shown, 2 street names).
   layers.push({ id: 'line-labels', type: 'symbol', source: 'garmin', 'source-layer': LINE_NAMES,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [FONT_REGULAR], 'text-size': 11, 'text-max-angle': 30,
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [WRITTEN_REGULAR], 'text-size': 11, 'text-max-angle': 30,
               // Wide spacing where long rivers dominate; default spacing where town streets do.
               'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 12, 500, 14, 250] },
     paint: { 'text-color': '#333333', ...HALO } } as unknown as LayerSpecification);
@@ -189,8 +190,7 @@ export function buildStyle(typ: Typ, opts: StyleOptions): { style: StyleSpecific
     sources,
     glyphs: opts.glyphs,
     ...(opts.sprite ? { sprite: opts.sprite } : {}),
-    // (`applyTextScale` changes the names' size later.)
-    layers: layers.map((l) => scaleLayerText(l, opts.textScale ?? 1)),
+    layers: layers.map((l) => scaleLayerText(l, opts.text ?? WRITTEN_LOOK)),
   };
   return { style, images };
 }

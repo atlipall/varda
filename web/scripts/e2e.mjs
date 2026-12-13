@@ -332,8 +332,8 @@ try {
   if (await page.$eval('#reload-app', (e) => !e.hidden)) fail('"Reload from the server" shown in a browser (it is for the Android app)');
   // Map text: four sizes, Normal at first; Larger draws the map's names and the app's own half as
   // large again, in place, and is kept on this device; Normal puts them back.
-  /** A symbol layer's text size and halo width as drawn now. */
-  const textOf = (id) => page.evaluate((i) => { const m = window.__app.map; return m.getLayer(i) ? { size: m.getLayoutProperty(i, 'text-size'), halo: m.getPaintProperty(i, 'text-halo-width') } : null; }, id);
+  /** A symbol layer's text size, halo width and font as drawn now. */
+  const textOf = (id) => page.evaluate((i) => { const m = window.__app.map; return m.getLayer(i) ? { size: m.getLayoutProperty(i, 'text-size'), halo: m.getPaintProperty(i, 'text-halo-width'), font: m.getLayoutProperty(i, 'text-font')?.join() } : null; }, id);
   const sizes = await page.$$eval('#map-text-sizes [role="radio"]', (bs) => bs.map((b) => ({ text: b.textContent, on: b.getAttribute('aria-checked'), h: b.getBoundingClientRect().height })));
   if (sizes.map((b) => b.text).join() !== 'Small,Normal,Large,Larger' || sizes.filter((b) => b.on === 'true').map((b) => b.text).join() !== 'Normal') fail(`map text sizes: ${JSON.stringify(sizes)}`);
   if (sizes.some((b) => b.h < 44)) fail(`map text buttons under 44 px: ${JSON.stringify(sizes)}`);
@@ -347,6 +347,20 @@ try {
   await page.screenshot({ path: `${OUT}settings-map-text.png` });
   await page.click('#map-text-sizes [data-size="normal"]');
   if ((await textOf('line-labels'))?.size !== 11) fail(`street names back at Normal: ${JSON.stringify(await textOf('line-labels'))}`);
+  // Map font: Noto Sans at first; Open Sans draws every name in Open Sans Semibold (areas in its
+  // italic) with a narrower halo, its glyphs load (the map goes idle), and Noto Sans puts it back.
+  const fonts = await page.$$eval('#map-fonts [role="radio"]', (bs) => bs.map((b) => ({ text: b.textContent, on: b.getAttribute('aria-checked'), h: b.getBoundingClientRect().height })));
+  if (fonts.map((b) => b.text).join() !== 'Noto Sans,Roboto,Open Sans' || fonts.filter((b) => b.on === 'true').map((b) => b.text).join() !== 'Noto Sans') fail(`map fonts: ${JSON.stringify(fonts)}`);
+  if (fonts.some((b) => b.h < 44)) fail(`map font buttons under 44 px: ${JSON.stringify(fonts)}`);
+  await page.click('#map-fonts [data-font="open-sans"]');
+  const openSans = { streets: await textOf('line-labels'), areas: await textOf('pg-labels') };
+  if (openSans.streets?.font !== 'Open Sans Semibold' || openSans.areas?.font !== 'Open Sans Semibold Italic' || openSans.streets.halo !== 0.8) fail(`map font Open Sans: ${JSON.stringify(openSans)}`);
+  if ((await page.evaluate(() => localStorage.getItem('mapFont'))) !== 'open-sans') fail('Map font not kept on this device');
+  await page.evaluate(() => new Promise((r) => { const m = window.__app.map; m.triggerRepaint(); m.once('idle', r); }));
+  await page.screenshot({ path: `${OUT}settings-map-font.png` });
+  await page.click('#map-fonts [data-font="noto"]');
+  const notoAgain = await textOf('line-labels');
+  if (notoAgain?.font !== 'Noto Sans Regular' || notoAgain.halo !== 1.2) fail(`map font back to Noto Sans: ${JSON.stringify(notoAgain)}`);
   await page.keyboard.press('Escape');
   if (await page.$eval('#settings', (e) => !e.hidden)) fail('Escape did not close Settings');
   const browserSize = await page.$eval('#menu-button', (e) => Math.round(e.getBoundingClientRect().width));

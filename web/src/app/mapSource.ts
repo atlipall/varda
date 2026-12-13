@@ -2,8 +2,9 @@ import type { StyleSpecification } from 'maplibre-gl';
 import { emptyTyp, parseTyp, type RgbaImage, type Typ } from '../img/typ';
 import type { Stored } from '../storage/store';
 import { buildStyle } from '../style/buildStyle';
+import type { TextLook } from '../style/textScale';
 import { TilePool, type OpenMeta } from '../worker/pool';
-import { mapTextScale } from './mapText';
+import { currentTextLook } from './mapText';
 
 /** One stored map opened for drawing: its tile workers, its style and icons. Several maps are kept;
  *  the viewer swaps sources to switch between them (and to change a map's hillshading). */
@@ -16,8 +17,8 @@ export interface MapSource {
   /** The layers and sources this map's style brings (everything else on the map is the app's own). */
   baseLayers: Set<string>;
   baseSources: Set<string>;
-  /** The scale its style's text was built at (Settings → Map text). */
-  textScale: number;
+  /** How its style's text was built (Settings → Map text and Map font). */
+  text: TextLook;
 }
 
 /** Touch devices tend to have many cores but weaker per-core performance and tighter memory, so
@@ -54,18 +55,18 @@ export async function openSource(stored: Stored, gen: number, glyphs: string): P
     console.warn('failed to parse TYP style file, falling back to default styling', err);
     typ = emptyTyp();
   }
-  const textScale = mapTextScale();
+  const text = currentTextLook();
   const { style, images } = buildStyle(typ, {
     tiles: tileUrl('garmin', gen),
     glyphs,
-    textScale,
+    text,
     ...(meta.demBounds ? { dem: tileUrl('dem', gen), demBounds: meta.demBounds, demMaxZoom: meta.demMaxZoom ?? undefined } : {}),
   });
   return {
     stored, pool, meta, style, images,
     baseLayers: new Set(style.layers.map((l) => l.id)),
     baseSources: new Set(Object.keys(style.sources)),
-    textScale,
+    text,
   };
 }
 

@@ -14,7 +14,7 @@
 const OWN = /\/app-dev\//.test(self.location.pathname) ? 'garmin-appdev-' : 'garmin-app-';
 const CACHE = (self.__CACHE__ || 'garmin-app-dev').replace(/^garmin-app-/, OWN);
 const BUILD = self.__BUILD__ || null;
-const FONTS = ['Noto Sans Regular', 'Noto Sans Italic'].flatMap((f) =>
+const FONTS = ['Noto Sans Regular', 'Noto Sans Italic', 'Roboto Medium', 'Roboto Medium Italic', 'Open Sans Semibold', 'Open Sans Semibold Italic'].flatMap((f) =>
   ['0-255', '256-511', '8192-8447'].map((r) => `./fonts/${encodeURIComponent(f)}/${r}.pbf`));
 const PRECACHE = [...new Set([
   ...(self.__PRECACHE__ || ['./', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png']),
@@ -35,10 +35,20 @@ const cached = (req) => caches.open(CACHE).then((c) => c.match(req)).then((hit) 
 const put = (key, res) => caches.open(CACHE).then((c) => c.put(key, res)).catch(() => {});
 
 self.addEventListener('install', (e) => {
-  // `cache: 'reload'` bypasses the HTTP cache so a new build never precaches stale files.
-  e.waitUntil(caches.open(CACHE)
-    .then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
-    .then(() => self.skipWaiting()));
+  // `cache: 'reload'` bypasses the HTTP cache so a new build never precaches stale files. Files that
+  // never change under their name (the fonts, about 1.4 MB, and the hashed build files) are copied
+  // from an older version's cache when it has them, so an update doesn't fetch them again.
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    const fetchNow = [];
+    for (const u of PRECACHE) {
+      const hit = immutable(new URL(u, self.location.href)) && (await caches.match(u));
+      if (hit) await c.put(u, hit);
+      else fetchNow.push(new Request(u, { cache: 'reload' }));
+    }
+    await c.addAll(fetchNow);
+    await self.skipWaiting();
+  })());
 });
 
 // The previous version's cache stays until the next update: a page still running the old version
